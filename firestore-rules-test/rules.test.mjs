@@ -391,6 +391,19 @@ describe("users/{uid}: kode responden & persetujuan penelitian", () => {
     await assertSucceeds(setDoc(ref(), profil()));
   });
 
+  test("jumlah_dibatalkan (A2) opsional: int 0..100000", async () => {
+    await assertSucceeds(setDoc(ref(), profil({ jumlah_dibatalkan: 0 })));
+    await assertSucceeds(setDoc(ref(), { jumlah_dibatalkan: 7 }, { merge: true }));
+    await assertSucceeds(setDoc(ref(), { jumlah_dibatalkan: 100000 }, { merge: true }));
+    await assertFails(setDoc(ref(), { jumlah_dibatalkan: -1 }, { merge: true }));
+    await assertFails(setDoc(ref(), { jumlah_dibatalkan: 100001 }, { merge: true }));
+    await assertFails(setDoc(ref(), { jumlah_dibatalkan: 1.5 }, { merge: true }));
+    await assertFails(setDoc(ref(), { jumlah_dibatalkan: "3" }, { merge: true }));
+    // Profil tanpa field ini (aplikasi versi lama) tetap sah.
+    await env.clearFirestore();
+    await assertSucceeds(setDoc(ref(), profil()));
+  });
+
   test("kode_responden boleh ditambah, diganti, dan dihapus", async () => {
     const { deleteField } = await import("firebase/firestore");
     await seed(`users/${ALICE}`, profil({ tanggal_mulai: LAMA, disetujui_pada: LAMA }));
@@ -678,6 +691,30 @@ describe("logs: status tiga nilai", () => {
     await assertSucceeds(tulisLog({ ...u, jenis_ibadah: "puasa", nama_detail: "ramadan" }));
     await assertFails(tulisLog({ ...DZ, ...u }));
     await assertFails(tulisLog({ status: "udzur" }));
+  });
+
+  test("udzur dari Mode Cuti: sumber otomatis_mode_cuti (baru) atau null (lama), jam tetap null", async () => {
+    const u = { status: "udzur", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti" };
+    await assertSucceeds(tulisLog(u));
+    await assertSucceeds(tulisLog({ ...u, jenis_ibadah: "puasa", nama_detail: "ramadan" }));
+    await assertFails(tulisLog({ ...u, jam_pencatatan: Timestamp.now() }));
+    // Hanya untuk udzur: bukan sumber bagi dikerjakan / tidak.
+    await assertFails(tulisLog({ sumber_pencatatan: "otomatis_mode_cuti" }));
+    await assertFails(tulisLog({ status: "tidak", sumber_pencatatan: "otomatis_mode_cuti" }));
+    await assertFails(tulisLog({ status: "tidak", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti" }));
+  });
+
+  test("jadwal_tidak_tersedia (A3): opsional, hanya true, sholat wajib/dzikir dikerjakan tanpa selisih", async () => {
+    await assertSucceeds(tulisLog({ jadwal_tidak_tersedia: true }));
+    await assertSucceeds(tulisLog({ ...DZ, nama_detail: "dzikir_pagi", waktu_dzikir: "pagi", jadwal_tidak_tersedia: true }));
+    await assertFails(tulisLog({ jadwal_tidak_tersedia: false }));
+    await assertFails(tulisLog({ jadwal_tidak_tersedia: "ya" }));
+    await assertFails(tulisLog({ jadwal_tidak_tersedia: true, selisih_menit_dari_adzan: 12 }));
+    await assertFails(tulisLog({ status: "tidak", sumber_pencatatan: "dari_notifikasi", jadwal_tidak_tersedia: true }));
+    await assertFails(tulisLog({ jenis_ibadah: "tilawah", nama_detail: "bacaan_harian", nama_detail_asli: null,
+      jumlah: 1, jumlah_ayat: 10, juz: 1, jadwal_tidak_tersedia: true }));
+    // Field lain tetap ditolak.
+    await assertFails(tulisLog({ jadwal_tidak_ada: true }));
   });
 
   test("status di luar enum ditolak (tidak boleh digabung)", () =>

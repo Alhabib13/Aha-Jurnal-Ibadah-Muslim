@@ -36,6 +36,12 @@ object ResearchSchema {
          * mengeluarkan dokumen yang memiliki field ini.
          */
         const val DITARIK_PADA = "ditarik_pada"
+        /**
+         * A2: berapa kali centang sholat wajib "dikerjakan" dibatalkan di HP ini. Indikator kualitas
+         * data, BUKAN fitur model. Dihitung di HP, dikirim bersama profil (rules: int 0..100000).
+         */
+        const val JUMLAH_DIBATALKAN = "jumlah_dibatalkan"
+        const val JUMLAH_DIBATALKAN_MAKS = 100_000
         /** 4-20 huruf/angka/tanda hubung; sama dengan firestore.rules. */
         val KODE_RESPONDEN_POLA = Regex("^[A-Za-z0-9-]{4,20}$")
 
@@ -102,6 +108,12 @@ object ResearchSchema {
         const val TARGET_HITUNGAN = "target_hitungan"
         /** Dzikir mode layar: lama membaca di layar (detik); null pada mode centang. */
         const val DURASI_DETIK = "durasi_detik"
+        /**
+         * A3: true bila selisih_menit_dari_adzan tidak bisa dihitung karena tidak ada jadwal sama
+         * sekali (tanpa jadwal tersimpan dan tanpa lokasi untuk dihitung di HP). Opsional: field ini
+         * hanya ada bila true (rules: boleh ada, tidak wajib).
+         */
+        const val JADWAL_TIDAK_TERSEDIA = "jadwal_tidak_tersedia"
     }
 
     object Jenis {
@@ -206,6 +218,11 @@ object ResearchSchema {
          * ditulis aplikasi; tetap sah di rules untuk baris lama. Pipeline membuang nilai ini.
          */
         const val TIDAK_DIKETAHUI = "tidak_diketahui"
+        /**
+         * Baris udzur yang ditulis otomatis dari Mode Cuti (bukan tindakan pengguna per ibadah).
+         * Sebelum perbaikan A1-A4 baris udzur bersumber null; skrip ekspor mengisinya dengan nilai ini.
+         */
+        const val OTOMATIS_MODE_CUTI = "otomatis_mode_cuti"
     }
 
     /** nama_detail yang sah per jenis_ibadah; iqro & qadha_sholat tidak punya detail. */

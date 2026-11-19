@@ -15,9 +15,6 @@ import java.time.temporal.ChronoUnit
 object ResearchTime {
     private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
 
-    /** Batas usia jadwal hasil lokasi; lewat dari ini pengguna mungkin sudah pindah kota. */
-    const val MAX_UMUR_JADWAL_MS = 3L * 24 * 60 * 60 * 1000
-
     /** Offset zona waktu pada saat [epochMs], format "+07:00" / "-03:30" / "+00:00". */
     fun offsetString(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val offset: ZoneOffset = zone.rules.getOffset(Instant.ofEpochMilli(epochMs))
@@ -29,24 +26,43 @@ object ResearchTime {
 
     /**
      * Menit dari adzan ke saat pencatatan (negatif = dicatat sebelum adzan).
-     * Null bila: jadwal tidak dari lokasi / terlalu lama, [adzanHHmm] tidak valid,
-     * atau pencatatan susulan (tanggal ibadah ≠ tanggal lokal saat mencatat).
+     *
+     * [adzanHHmm] adalah jadwal TANGGAL IBADAH itu (jadwal tersimpan per tanggal atau hitungan
+     * lokal, lihat JadwalSholatTersimpan) dan berlaku di [zonaJadwal] (zona lokasi jadwal).
+     * Adzan dijadikan instan di zona jadwal, jadi HP yang zonanya berbeda dari lokasi jadwal
+     * (mis. emulator ber-zona Amerika dengan jadwal Jakarta) tidak lagi menghasilkan selisih
+     * belasan jam.
+     *
+     * Null bila: [adzanHHmm] tidak ada / tidak valid, atau pencatatan susulan (tanggal ibadah
+     * berbeda dari tanggal lokal HP saat mencatat).
      */
     fun selisihMenitDariAdzan(
         jamPencatatanMs: Long,
         tanggalIbadah: String,
         adzanHHmm: String?,
-        jadwalDariLokasi: Boolean,
-        jadwalDisinkronMs: Long,
+        zonaJadwal: ZoneId,
         zone: ZoneId = ZoneId.systemDefault()
     ): Int? {
-        if (!jadwalDariLokasi || adzanHHmm == null) return null
-        if (jamPencatatanMs - jadwalDisinkronMs > MAX_UMUR_JADWAL_MS) return null
+        if (adzanHHmm == null) return null
+        val tanggal = runCatching { LocalDate.parse(tanggalIbadah) }.getOrNull() ?: return null
         val dicatat = Instant.ofEpochMilli(jamPencatatanMs).atZone(zone)
-        if (dicatat.toLocalDate() != runCatching { LocalDate.parse(tanggalIbadah) }.getOrNull()) return null
+        if (dicatat.toLocalDate() != tanggal) return null
         val adzan = runCatching { LocalTime.parse(adzanHHmm, HHMM) }.getOrNull() ?: return null
-        val menit = ChronoUnit.MINUTES.between(dicatat.toLocalDate().atTime(adzan).atZone(zone), dicatat)
+        val menit = ChronoUnit.MINUTES.between(tanggal.atTime(adzan).atZone(zonaJadwal).toInstant(), dicatat.toInstant())
         return menit.toInt().takeIf { it in ResearchSchema.SELISIH_MENIT }
+    }
+
+    /**
+     * Waktu jadwal (kunci JadwalHari.waktu) yang dipakai sebagai acuan adzan untuk slot ini.
+     * Jumat diukur dari Dzuhur; dzikir pagi dari Subuh, dzikir petang dari Ashar. Slot lain null.
+     */
+    fun waktuAcuanAdzan(jenis: String, detail: String?): String? = when (habitAcuanAdzan(jenis, detail)) {
+        "Sholat Subuh" -> "subuh"
+        "Sholat Dzuhur" -> "dzuhur"
+        "Sholat Ashar" -> "ashar"
+        "Sholat Maghrib" -> "maghrib"
+        "Sholat Isya" -> "isya"
+        else -> null
     }
 
     /** Nama habit fardhu yang jadwalnya dipakai sebagai acuan adzan untuk slot ini. */

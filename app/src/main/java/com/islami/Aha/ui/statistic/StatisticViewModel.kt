@@ -382,7 +382,7 @@ class StatisticViewModel @Inject constructor(
                 }
             } else {
                 habitCompletionDao.deleteByHabitAndDate(item.habitKey, dateKey)
-                researchLogRepository.remove(researchSlot, dateKey)
+                researchLogRepository.batalkanCentang(researchSlot, dateKey)
                 researchLogRepository.scheduleUpload()
                 // Sync to Cloud
                 launch { 

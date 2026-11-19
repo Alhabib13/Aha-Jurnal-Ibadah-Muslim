@@ -146,7 +146,7 @@ class DefaultHabitCompletionRepository @Inject constructor(
                 researchLogRepository.recordDikerjakan(researchSlot, dateKey, sumber = sumber)
             } else {
                 habitCompletionDao.deleteByHabitAndDate(key, dateKey)
-                researchLogRepository.remove(researchSlot, dateKey)
+                researchLogRepository.batalkanCentang(researchSlot, dateKey)
             }
             // Jumat dan Dzuhur saling meniadakan: slot tengah hari hanya punya satu baris.
             researchLogRepository.remove(lawan, dateKey)

@@ -173,5 +173,90 @@ class RingkasanTambahanTest(unittest.TestCase):
         self.assertEqual({"R-01": ["a", "b"]}, e.kode_ganda({"a", "b", "c"}, users))
 
 
+class MingguPenelitianTest(unittest.TestCase):
+    MULAI = datetime.date(2026, 11, 23)  # Senin
+
+    def test_mulai_harus_senin(self):
+        self.assertEqual(self.MULAI, e.cek_mulai("2026-11-23"))
+        with self.assertRaises(ValueError):
+            e.cek_mulai("2026-11-22")  # Minggu
+        with self.assertRaises(ValueError):
+            e.cek_mulai("2026-11-24")  # Selasa
+
+    def test_batas_minggu_malam_vs_senin_pagi(self):
+        # Minggu malam 23:59 masih minggu ke-1; Senin pagi 00:00 sudah minggu ke-2. Tanggal di log
+        # sudah tanggal lokal HP (offset_waktu), jadi batasnya cukup dari tanggal.
+        minggu_malam = sholat("a", "2026-11-29", "isya", jam_pencatatan="2026-11-29T16:59:00Z", offset_waktu="+07:00")
+        senin_pagi = sholat("a", "2026-11-30", "subuh", jam_pencatatan="2026-11-29T17:00:00Z", offset_waktu="+07:00")
+        self.assertEqual(1, e.minggu_ke(minggu_malam["tanggal"], self.MULAI))
+        self.assertEqual(2, e.minggu_ke(senin_pagi["tanggal"], self.MULAI))
+        self.assertEqual(1, e.minggu_ke("2026-11-23", self.MULAI))
+
+    def test_log_di_luar_rentang_dibuang(self):
+        logs = [sholat("a", t, "subuh") for t in
+                ["2026-11-22", "2026-11-23", "2026-12-20", "2026-12-21"]]
+        hasil = e.saring_minggu(logs, self.MULAI, 4)
+        self.assertEqual(["2026-11-23", "2026-12-20"], [l["tanggal"] for l in hasil])
+        self.assertEqual([1, 4], [l["minggu_ke"] for l in hasil])
+        # Satu minggu saja: Minggu terakhir masuk, Senin berikutnya tidak.
+        hasil = e.saring_minggu([sholat("a", "2026-11-29", "isya"), sholat("a", "2026-11-30", "subuh")], self.MULAI, 1)
+        self.assertEqual(["2026-11-29"], [l["tanggal"] for l in hasil])
+
+    def test_tanpa_mulai_semua_dipakai(self):
+        hasil = e.saring_minggu([sholat("a", "2020-01-01", "subuh")], None, 4)
+        self.assertEqual(1, len(hasil))
+        self.assertIsNone(hasil[0]["minggu_ke"])
+
+
+class KelengkapanTest(unittest.TestCase):
+    def test_hari_tanpa_catatan_bukan_tidak_dikerjakan(self):
+        # Hari 1: 3 dikerjakan; hari 2: hanya dzikir (tetap hari aktif); hari 3 kosong = tidak aktif.
+        logs = [sholat("a", "2026-11-23", d) for d in ["subuh", "dzuhur", "ashar"]]
+        logs.append({"_id": "x", "user_id": "a", "tanggal": "2026-11-24", "jenis_ibadah": "dzikir",
+                     "nama_detail": "istighfar", "status": "dikerjakan"})
+        b = e.kelengkapan_sholat(logs)[0]
+        self.assertEqual(2, b["hari_aktif"])
+        self.assertEqual(3, b["dikerjakan"])
+        self.assertEqual(round(3 / 10, 4), b["kelengkapan_sholat_wajib"])
+        self.assertEqual(round(1 / 2, 4), b["kelengkapan_subuh"])
+        self.assertEqual(0.0, b["kelengkapan_isya"])
+
+    def test_udzur_mengurangi_penyebut_dan_jumat_masuk_dzuhur(self):
+        logs = [sholat("p", "2026-11-23", d, "udzur") for d in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]]
+        logs += [sholat("p", "2026-11-27", "subuh"), sholat("p", "2026-11-27", "jumat"),
+                 sholat("p", "2026-11-27", "ashar", "tidak")]
+        b = e.kelengkapan_sholat(logs)[0]
+        self.assertEqual(2, b["hari_aktif"])
+        self.assertEqual(5, b["udzur"])
+        self.assertEqual(round(2 / (5 * 2 - 5), 4), b["kelengkapan_sholat_wajib"])
+        self.assertEqual(1, b["dikerjakan_dzuhur"])
+        self.assertEqual(1.0, b["kelengkapan_dzuhur"])      # 1 / (2 - 1)
+        self.assertEqual(0.0, b["kelengkapan_ashar"])        # Tertinggal tidak dihitung dikerjakan
+
+    def test_seluruhnya_udzur_kosong(self):
+        logs = [sholat("p", "2026-11-23", d, "udzur") for d in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]]
+        b = e.kelengkapan_sholat(logs)[0]
+        self.assertIsNone(b["kelengkapan_sholat_wajib"])
+        self.assertIsNone(b["kelengkapan_subuh"])
+
+    def test_per_minggu(self):
+        logs = e.saring_minggu([sholat("a", "2026-11-29", "subuh"), sholat("a", "2026-11-30", "subuh"),
+                                sholat("a", "2026-11-30", "isya")], datetime.date(2026, 11, 23), 4)
+        baris = e.kelengkapan_sholat(logs, per_minggu=True)
+        self.assertEqual([(1, 1, 1), (2, 1, 2)], [(b["minggu_ke"], b["hari_aktif"], b["dikerjakan"]) for b in baris])
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "k.csv")
+            e.tulis_kelengkapan(p, baris, {"a": {"kode_responden": "ti-03-unp"}})
+            with open(p, encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+        self.assertEqual(["TI-03-UNP", "TI-03-UNP"], [r["kode_responden"] for r in rows])
+        self.assertEqual("0.4", rows[1]["kelengkapan_sholat_wajib"])
+
+    def test_udzur_lama_diberi_sumber(self):
+        logs = e.isi_sumber_udzur([sholat("p", "2026-11-23", "subuh", "udzur", sumber_pencatatan=None),
+                                   sholat("p", "2026-11-23", "isya", sumber_pencatatan="buka_aplikasi")])
+        self.assertEqual(["otomatis_mode_cuti", "buka_aplikasi"], [l["sumber_pencatatan"] for l in logs])
+
+
 if __name__ == "__main__":
     unittest.main()

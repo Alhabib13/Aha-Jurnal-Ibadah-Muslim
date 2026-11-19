@@ -136,13 +136,18 @@ service cloud.firestore {
   //   kode_responden: kode dari peneliti untuk responden yang direkrut langsung (opsional).
   //   disetujui_pada: waktu server saat profil pertama dikirim setelah menyetujui penelitian.
   //   ditarik_pada: waktu server saat pemiliknya berhenti ikut penelitian (lihat ditarikSah).
+  //   jumlah_dibatalkan: berapa kali centang sholat wajib dibatalkan di HP (A2, indikator kualitas
+  //     data; opsional, versi lama tidak mengirimnya).
   function validDokumenUser(data) {
-    return data.keys().hasOnly(profilFields().concat(["manufaktur", "kode_responden", "disetujui_pada", "ditarik_pada"]))
+    return data.keys().hasOnly(profilFields().concat(["manufaktur", "kode_responden", "disetujui_pada", "ditarik_pada",
+                                                      "jumlah_dibatalkan"]))
         && validProfilPenelitian(data)
         && (!("manufaktur" in data)
             || (data.manufaktur is string && data.manufaktur.size() >= 1 && data.manufaktur.size() <= 64))
         && (!("kode_responden" in data)
-            || (data.kode_responden is string && data.kode_responden.matches("^[A-Za-z0-9-]{4,20}$")));
+            || (data.kode_responden is string && data.kode_responden.matches("^[A-Za-z0-9-]{4,20}$")))
+        && (!("jumlah_dibatalkan" in data)
+            || (data.jumlah_dibatalkan is int && data.jumlah_dibatalkan >= 0 && data.jumlah_dibatalkan <= 100000));
   }
 
   // Persetujuan penelitian = syarat dokumen users/{uid}: wajib ada sejak dibuat dan tidak
@@ -279,6 +284,8 @@ service cloud.firestore {
   //   dari_notifikasi (tombol di notifikasi) atau buka_aplikasi (tombol di kartu Beranda).
   //   Pengakuan langsung pengguna, beda dari "tidak" hasil penyimpulan.
   // - "tidak"/"udzur" hasil penyimpulan aplikasi: keduanya null.
+  // - "udzur" dari Mode Cuti sejak perbaikan A1-A4: jam null, sumber "otomatis_mode_cuti"
+  //   (baris lama dengan sumber null tetap sah).
   // "tidak_diketahui" = versi aplikasi yang belum bisa membedakan notifikasi vs
   // buka aplikasi (sebelum Tahap 4). Pipeline membuang baris bernilai ini.
   function validJamDanSumber(data) {
@@ -290,7 +297,20 @@ service cloud.firestore {
           || (data.status == "tidak"
               && data.jenis_ibadah in ["sholat_wajib", "sholat_sunnah", "qadha_sholat", "puasa"]
               && data.jam_pencatatan is timestamp
-              && data.sumber_pencatatan in ["dari_notifikasi", "buka_aplikasi"]);
+              && data.sumber_pencatatan in ["dari_notifikasi", "buka_aplikasi"])
+          || (data.status == "udzur"
+              && data.jam_pencatatan == null
+              && data.sumber_pencatatan == "otomatis_mode_cuti");
+  }
+
+  // jadwal_tidak_tersedia (A3, opsional): hanya boleh ada dengan nilai true, pada sholat wajib /
+  // dzikir yang dikerjakan dan selisih adzannya null (tidak ada jadwal sama sekali saat mencatat).
+  function validJadwalTidakTersedia(data) {
+    return !("jadwal_tidak_tersedia" in data)
+        || (data.jadwal_tidak_tersedia == true
+            && data.jenis_ibadah in ["sholat_wajib", "dzikir"]
+            && data.status == "dikerjakan"
+            && data.selisih_menit_dari_adzan == null);
   }
 
   // tilawah: jumlah = halaman tersentuh (dihitung aplikasi), jumlah_ayat = ukuran halus,
@@ -356,9 +376,9 @@ service cloud.firestore {
         && data.offset_waktu.matches("^[+-](0[0-9]|1[0-4]):[0-5][0-9]$");
   }
 
-  // Selisih menit jam_pencatatan dari adzan, dihitung di HP dari jadwal aplikasi
-  // (tanpa lokasi/jadwal dikirim ke server). Hanya sholat_wajib & dzikir; null bila
-  // jadwal tidak berasal dari lokasi, pencatatan susulan, atau status bukan dikerjakan.
+  // Selisih menit jam_pencatatan dari adzan, dihitung di HP dari jadwal tanggal itu
+  // (tersimpan / dihitung lokal; tanpa lokasi/jadwal dikirim ke server). Hanya sholat_wajib &
+  // dzikir; null bila tidak ada jadwal sama sekali, pencatatan susulan, atau bukan dikerjakan.
   function validSelisih(data) {
     return (data.jenis_ibadah in ["sholat_wajib", "dzikir"] && data.status == "dikerjakan")
         ? (data.selisih_menit_dari_adzan == null
@@ -396,7 +416,7 @@ service cloud.firestore {
   }
 
   function validLog(data, logId) {
-    return data.keys().hasOnly(logFields())
+    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia"]))
         && data.keys().hasAll(logFields())
         && data.user_id == request.auth.uid
         && data.tanggal is string
@@ -415,6 +435,7 @@ service cloud.firestore {
         && validJumlah(data)
         && validOffset(data)
         && validSelisih(data)
+        && validJadwalTidakTersedia(data)
         && (data.jenis_ibadah == "dzikir" || dzikirFieldsKosong(data));
   }
 

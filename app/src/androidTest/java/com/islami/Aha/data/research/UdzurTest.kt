@@ -51,7 +51,7 @@ class UdzurTest {
         for (t in listOf("2026-11-07", "2026-11-08")) {
             val b = baris(t)
             assertEquals(5, b.size)
-            assertTrue(b.all { it.status == Status.UDZUR && it.jamPencatatan == null && it.sumberPencatatan == null })
+            assertTrue(b.all { it.status == Status.UDZUR && it.jamPencatatan == null && it.sumberPencatatan == ResearchSchema.Sumber.OTOMATIS_MODE_CUTI })
             assertEquals(setOf(Detail.SUBUH, Detail.DZUHUR, Detail.ASHAR, Detail.MAGHRIB, Detail.ISYA), b.map { it.namaDetail }.toSet())
         }
     }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -29,6 +30,8 @@ class DefaultHabitCompletionTest {
     private val hariIni = DateUtils.getTodayKey()
     private val kemarin = LocalDate.now().minusDays(1).toString()
     private var isyaId = 0
+    private lateinit var research: ResearchLogRepository
+    private lateinit var prefsUji: android.content.SharedPreferences
 
     @Before
     fun setUp() = runBlocking {
@@ -36,7 +39,8 @@ class DefaultHabitCompletionTest {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         val prefs = context.getSharedPreferences("default-habit-completion-test", Context.MODE_PRIVATE)
         prefs.edit().clear().putString(ResearchLogRepository.KEY_RESEARCH_CONSENT, ResearchLogRepository.CONSENT_SETUJU).commit()
-        val research = ResearchLogRepository(
+        prefsUji = prefs
+        research = ResearchLogRepository(
             context, db.researchLogDao(), db.deletedSyncDao(), prefs, db.habitDao(), TilawahStateRepository(prefs),
             db.dzikirHabitDao()
         )
@@ -96,6 +100,40 @@ class DefaultHabitCompletionTest {
         assertFalse(repo.isCompletedOn(isyaId, kemarin))
         assertTrue(repo.isCompletedToday(isyaId))
         assertEquals(listOf(hariIni), db.researchLogDao().getAll().map { it.tanggal })
+    }
+
+    @Test
+    fun batalCentangSholatWajib_menambahJumlahDibatalkan_tertinggalTidak() = runBlocking {
+        assertEquals(0, research.jumlahDibatalkan())
+        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.BUKA_APLIKASI, dateKey = kemarin)
+        repo.setCompleted(isyaId, false, dateKey = kemarin)
+        assertEquals(1, research.jumlahDibatalkan())
+        // Keputusan C tetap: baris dihapus, bukan diubah jadi "tidak".
+        assertTrue(db.researchLogDao().getAll().isEmpty())
+        // Membatalkan Tertinggal bukan pembatalan centang.
+        repo.markTertinggal(isyaId, kemarin, ResearchSchema.Sumber.BUKA_APLIKASI)
+        repo.batalkanTertinggal(isyaId, kemarin)
+        assertEquals(1, research.jumlahDibatalkan())
+        // Menghapus centang yang tidak ada tidak dihitung.
+        repo.setCompleted(isyaId, false, dateKey = kemarin)
+        assertEquals(1, research.jumlahDibatalkan())
+    }
+
+    @Test
+    fun tanpaJadwalSamaSekali_selisihNullDenganPenanda_adaLokasi_selisihTerhitung() = runBlocking {
+        val hariIni = LocalDate.now().toString()
+        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.BUKA_APLIKASI, dateKey = hariIni)
+        val tanpa = db.researchLogDao().getAll().single()
+        assertNull(tanpa.selisihMenitDariAdzan)
+        assertEquals(true, tanpa.jadwalTidakTersedia)
+        repo.setCompleted(isyaId, false, dateKey = hariIni)
+
+        // Lokasi terakhir ada (tanpa jadwal tersimpan, mis. offline): dihitung di HP.
+        com.islami.Aha.data.jadwal.JadwalSholatTersimpan(prefsUji).catatLokasi(-6.2088, 106.8456)
+        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.BUKA_APLIKASI, dateKey = hariIni)
+        val ada = db.researchLogDao().getAll().single()
+        assertNotNull(ada.selisihMenitDariAdzan)
+        assertNull(ada.jadwalTidakTersedia)
     }
 
     @Test

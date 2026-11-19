@@ -12,10 +12,32 @@ Keluaran (di folder ekspor/, diabaikan git karena berisi data responden):
   logs.csv                   log yang lolos, satu baris per dokumen (apa adanya dari server)
   logs_dengan_inferensi.csv  logs.csv + baris "tidak" hasil penyimpulan (kolom asal), lihat
                              inferensi_tidak(): keputusan B dan 4.4
+  kelengkapan_sholat.csv     fitur kelengkapan sholat wajib per responden (per minggu bila --mulai)
   ringkasan.txt              responden lolos/ditolak beserta alasannya, rekap per kode
                              responden (kelompok), sebaran sumber_pencatatan, log Tertinggal,
                              merek HP, kelengkapan selisih_menit_dari_adzan, dan kode yang
                              dipakai >1 ID
+
+MINGGU PENELITIAN (A1): Senin 00:00 s.d. Minggu 23:59 waktu lokal pengguna. Kolom `tanggal`
+sudah tanggal lokal HP saat ibadah (zona = offset_waktu), jadi minggu dihitung dari tanggal itu:
+  minggu_ke = ((tanggal - mulai).days // 7) + 1
+Dengan --mulai (harus Senin) dan --minggu N, log di luar [mulai, mulai + 7N hari) tidak masuk
+dataset (juga tidak ikut inferensi). Tanpa --mulai semua log dipakai dan minggu_ke kosong.
+
+HARI AKTIF DAN KELENGKAPAN SHOLAT WAJIB (A4), ditulis ke kelengkapan_sholat.csv:
+  - Hari aktif = hari yang punya >= 1 catatan apa pun (ibadah apa saja, status apa saja) dari
+    responden itu. Hari tanpa catatan sama sekali = hari TIDAK AKTIF (tidak diketahui), BUKAN
+    "tidak dikerjakan": tidak masuk pembilang maupun penyebut.
+  - kelengkapan_sholat_wajib = dikerjakan / (5 x hari_aktif - jumlah_udzur)
+  - kelengkapan per waktu    = dikerjakan waktu itu / (hari_aktif - udzur waktu itu)
+    waktu: subuh, dzuhur (Jumat dihitung sebagai slot dzuhur), ashar, maghrib, isya.
+  - "dikerjakan" = baris status dikerjakan (Tertinggal / "tidak" tidak dihitung). Penyebut 0
+    (mis. seluruh periode Mode Cuti) -> kolom kosong.
+  Ini sama dengan aturan inferensi_tidak(): "tidak" hanya disimpulkan pada hari aktif.
+
+UDZUR: sejak perbaikan A1-A4 aplikasi menulis sumber_pencatatan = otomatis_mode_cuti untuk baris
+udzur. Baris udzur lama (sumber null) diisi nilai yang sama di keluaran ekspor (isi_sumber_udzur)
+supaya tidak tertukar dengan data rusak.
 
 kode_responden adalah kode KELOMPOK (mis. PE-01-UNP), dibakukan dengan normalisasi_kode()
 sama seperti aplikasi (huruf besar, tanpa spasi), jadi data lama "pe-01-unp " ikut terkelompok.
@@ -27,6 +49,7 @@ selain itu memakai login Firebase CLI di komputer ini (`firebase login`).
 Pemakaian:
   python tools/ekspor_dataset.py                 # ke ekspor/dataset_<waktu>/
   python tools/ekspor_dataset.py --keluar D:/x   # ke folder lain
+  python tools/ekspor_dataset.py --mulai 2026-11-23 --minggu 4   # hanya 4 minggu penelitian
 """
 import argparse
 import csv
@@ -49,7 +72,7 @@ AKUN_DIKECUALIKAN = {
 
 # Urutan kolom CSV = field `logs` (ResearchSchema.Log). Field tak dikenal ditambahkan di belakang.
 KOLOM_LOG = [
-    "user_id", "kode_responden", "tanggal", "jenis_ibadah", "nama_detail", "nama_detail_asli", "status",
+    "user_id", "kode_responden", "tanggal", "minggu_ke", "jenis_ibadah", "nama_detail", "nama_detail_asli", "status",
     "jumlah", "jilid", "jam_pencatatan", "sumber_pencatatan", "jumlah_ayat", "juz",
     "offset_waktu", "selisih_menit_dari_adzan", "mode_pencatatan", "waktu_dzikir",
     "target_hitungan", "durasi_detik",
@@ -103,6 +126,105 @@ def saring(logs, users, dikecualikan=None):
             log_ditolak[ditolak[uid]] = log_ditolak.get(ditolak[uid], 0) + 1
     log_lolos.sort(key=lambda l: (l.get("user_id", ""), l.get("tanggal", ""), str(l.get("jam_pencatatan", ""))))
     return log_lolos, lolos, ditolak, log_ditolak, tanpa_uid
+
+
+SUMBER_UDZUR = "otomatis_mode_cuti"
+
+
+def isi_sumber_udzur(logs):
+    """Baris udzur dari versi lama (sumber null) diberi sumber otomatis_mode_cuti. Mengubah di tempat."""
+    for l in logs:
+        if l.get("status") == "udzur" and l.get("sumber_pencatatan") is None:
+            l["sumber_pencatatan"] = SUMBER_UDZUR
+    return logs
+
+
+def cek_mulai(teks):
+    """'YYYY-MM-DD' yang jatuh pada hari Senin -> date; selain itu ValueError."""
+    hari = datetime.date.fromisoformat(teks)
+    if hari.weekday() != 0:
+        raise ValueError(f"--mulai {teks} bukan hari Senin")
+    return hari
+
+
+def minggu_ke(tanggal, mulai):
+    """Minggu penelitian ke berapa (1, 2, ...) untuk tanggal lokal 'YYYY-MM-DD'; < 1 = sebelum mulai."""
+    return ((datetime.date.fromisoformat(tanggal) - mulai).days // 7) + 1
+
+
+def saring_minggu(logs, mulai, minggu):
+    """Hanya log dengan 1 <= minggu_ke <= minggu; tiap log diberi kolom minggu_ke.
+    mulai None = semua log dipakai, minggu_ke kosong."""
+    hasil = []
+    for l in logs:
+        if mulai is None:
+            l["minggu_ke"] = None
+            hasil.append(l)
+            continue
+        try:
+            m = minggu_ke(l.get("tanggal") or "", mulai)
+        except ValueError:
+            continue
+        if 1 <= m <= minggu:
+            l["minggu_ke"] = m
+            hasil.append(l)
+    return hasil
+
+
+WAKTU_KELENGKAPAN = ["subuh", "dzuhur", "ashar", "maghrib", "isya"]
+
+
+def kelengkapan_sholat(log_lolos, per_minggu=False):
+    """
+    Fitur kelengkapan sholat wajib per responden (dan per minggu bila per_minggu), lihat docstring
+    modul (A4). Hasil: daftar dict terurut (user_id, minggu_ke) berisi hari_aktif, udzur,
+    dikerjakan, kelengkapan_sholat_wajib, dan per waktu: dikerjakan_<w>, udzur_<w>, kelengkapan_<w>.
+    """
+    grup = {}
+    for l in log_lolos:
+        kunci = (l["user_id"], l.get("minggu_ke") if per_minggu else None)
+        g = grup.setdefault(kunci, {"hari": set(), "slot": {}})
+        if l.get("tanggal"):
+            g["hari"].add(l["tanggal"])
+        if l.get("jenis_ibadah") == "sholat_wajib":
+            waktu = "dzuhur" if l.get("nama_detail") == "jumat" else l.get("nama_detail")
+            if waktu in WAKTU_KELENGKAPAN:
+                # Satu status per slot per hari (tidak ada baris ganda per slot).
+                g["slot"][(l.get("tanggal"), waktu)] = l.get("status")
+    hasil = []
+    for (uid, mg), g in sorted(grup.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
+        aktif = len(g["hari"])
+        baris = {"user_id": uid, "minggu_ke": mg, "hari_aktif": aktif}
+        total_dik = total_udz = 0
+        for w in WAKTU_KELENGKAPAN:
+            dik = sum(1 for (_, ww), st in g["slot"].items() if ww == w and st == "dikerjakan")
+            udz = sum(1 for (_, ww), st in g["slot"].items() if ww == w and st == "udzur")
+            penyebut = aktif - udz
+            baris[f"dikerjakan_{w}"] = dik
+            baris[f"udzur_{w}"] = udz
+            baris[f"kelengkapan_{w}"] = round(dik / penyebut, 4) if penyebut > 0 else None
+            total_dik += dik
+            total_udz += udz
+        penyebut = 5 * aktif - total_udz
+        baris["dikerjakan"] = total_dik
+        baris["udzur"] = total_udz
+        baris["kelengkapan_sholat_wajib"] = round(total_dik / penyebut, 4) if penyebut > 0 else None
+        hasil.append(baris)
+    return hasil
+
+
+KOLOM_KELENGKAPAN = (["user_id", "kode_responden", "minggu_ke", "hari_aktif", "dikerjakan", "udzur",
+                      "kelengkapan_sholat_wajib"]
+                     + [f"{a}_{w}" for w in WAKTU_KELENGKAPAN for a in ("dikerjakan", "udzur", "kelengkapan")])
+
+
+def tulis_kelengkapan(path, baris_baris, users):
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(KOLOM_KELENGKAPAN)
+        for b in baris_baris:
+            b = dict(b, kode_responden=kode_dari(users, b["user_id"]))
+            w.writerow(["" if b.get(k) is None else b.get(k) for k in KOLOM_KELENGKAPAN])
 
 
 def nilai(v):
@@ -386,7 +508,12 @@ def tulis_ringkasan(path, waktu, total_log, log_lolos, lolos, ditolak, log_ditol
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keluar", help="folder keluaran (bawaan: ekspor/dataset_<waktu>/ di akar proyek)")
+    ap.add_argument("--mulai", type=cek_mulai, help="hari pertama penelitian, YYYY-MM-DD, harus Senin")
+    ap.add_argument("--minggu", type=int, default=4,
+                    help="jumlah minggu penelitian (bawaan 4; dipakai bila --mulai diisi)")
     args = ap.parse_args()
+    if args.minggu < 1:
+        ap.error("--minggu minimal 1")
 
     waktu = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     akar = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -397,14 +524,22 @@ def main():
     logs = [{"_id": i, **f} for i, f in ambil_koleksi("logs", token)]
     users = dict(ambil_koleksi("users", token))
     log_lolos, lolos, ditolak, log_ditolak, tanpa_uid = saring(logs, users)
+    log_lolos = isi_sumber_udzur(saring_minggu(log_lolos, args.mulai, args.minggu))
     dzikir = {u: [{"id": i, **f} for i, f in ambil_koleksi(f"users/{u}/dzikir_habits", token)] for u in lolos}
     inferensi = inferensi_tidak(log_lolos, users, dzikir)
+    for l in inferensi:
+        l["minggu_ke"] = minggu_ke(l["tanggal"], args.mulai) if args.mulai else None
     for l in log_lolos + inferensi:
         l["kode_responden"] = kode_dari(users, l["user_id"])
 
     tulis_csv(os.path.join(keluar, "logs.csv"), log_lolos)
     gabungan = sorted(log_lolos + inferensi, key=lambda l: (l.get("user_id", ""), l.get("tanggal", ""), l.get("_id", "")))
     tulis_csv(os.path.join(keluar, "logs_dengan_inferensi.csv"), gabungan, dengan_asal=True)
+    tulis_kelengkapan(os.path.join(keluar, "kelengkapan_sholat.csv"),
+                      kelengkapan_sholat(log_lolos, per_minggu=args.mulai is not None), users)
+    if args.mulai:
+        akhir = args.mulai + datetime.timedelta(days=7 * args.minggu - 1)
+        print(f"Periode: {args.mulai} s.d. {akhir} ({args.minggu} minggu)")
     tulis_ringkasan(os.path.join(keluar, "ringkasan.txt"), waktu, len(logs), log_lolos, lolos, ditolak,
                     log_ditolak, tanpa_uid, users, AKUN_DIKECUALIKAN, inferensi)
     print(f"{len(log_lolos)} log dari {len(lolos)} responden -> {keluar}")

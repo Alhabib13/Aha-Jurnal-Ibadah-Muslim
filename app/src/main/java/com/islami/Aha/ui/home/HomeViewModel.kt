@@ -105,6 +105,8 @@ class HomeViewModel @Inject constructor(
         private const val KEY_PRAYER_TIME_LAST_SYNC_AT = "prayer_time_last_sync_at"
         private const val PRAYER_TIME_SOURCE_DEFAULT = "DEFAULT"
         private const val PRAYER_TIME_SOURCE_API = "API"
+        /** Dihitung di HP dari lokasi terakhir (offline, belum ada jadwal tersimpan). */
+        private const val PRAYER_TIME_SOURCE_LOKAL = "LOKAL"
         private const val TIME_UPDATE_INTERVAL_MS = 60_000L
         private const val ISLAMIC_CONTENT_ROTATE_INTERVAL_MS = 60_000L
         private const val LOCATION_REFRESH_MIN_INTERVAL_MS = 30_000L
@@ -369,10 +371,41 @@ class HomeViewModel @Inject constructor(
                 val formattedTime = formatter.format(Date(lastSyncAtMs))
                 "Jadwal sholat: sinkron $formattedTime"
             }
+        } else if (source == PRAYER_TIME_SOURCE_LOKAL) {
+            "Jadwal sholat: dihitung di HP (offline)"
         } else {
             "Jadwal sholat: Default lokal"
         }
     }
+
+    private fun markPrayerTimeComputedLocally() {
+        sharedPreferences.edit().putString(KEY_PRAYER_TIME_SOURCE, PRAYER_TIME_SOURCE_LOKAL).apply()
+        _uiState.update {
+            it.copy(
+                prayerTimeSource = PRAYER_TIME_SOURCE_LOKAL,
+                prayerTimeStatusText = buildPrayerTimeStatusText(PRAYER_TIME_SOURCE_LOKAL, it.prayerTimeLastSyncAtMs)
+            )
+        }
+    }
+
+    private val jadwalTersimpan by lazy { com.islami.Aha.data.jadwal.JadwalSholatTersimpan(sharedPreferences) }
+
+    /**
+     * Tanpa lokasi saat ini (izin ditolak / GPS mati / lokasi belum pernah ada): pakai jadwal
+     * tersimpan atau hitungan lokal dari lokasi terakhir. Mengembalikan false bila keduanya tidak ada.
+     */
+    private suspend fun terapkanJadwalTanpaLokasi(): Boolean {
+        val hasil = jadwalTersimpan.untukTanggal(com.islami.Aha.util.DateUtils.hariIni()) ?: return false
+        terapkanJadwal(hasil.jadwal.keFardhuTimes())
+        if (hasil.sumber == com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.HITUNG_LOKAL) {
+            markPrayerTimeComputedLocally()
+        }
+        return true
+    }
+
+    private fun com.islami.Aha.data.jadwal.JadwalHari.keFardhuTimes() = PrayerTimeApiService.FardhuTimes(
+        imsak = imsak, subuh = subuh, dzuhur = dzuhur, ashar = ashar, maghrib = maghrib, isya = isya, terbit = terbit
+    )
 
     private fun seedDataIfNeeded() {
         launchSafely("seedDataIfNeeded") {
@@ -1322,9 +1355,11 @@ class HomeViewModel @Inject constructor(
             } else {
                 launchSafely("applyDefaultFardhuTimes") {
                     try {
-                        applyDefaultFardhuTimes()
-                        markPrayerTimeUsingDefault()
-                        updateCurrentTimeAndPrayerInfo()
+                        if (!terapkanJadwalTanpaLokasi()) {
+                            applyDefaultFardhuTimes()
+                            markPrayerTimeUsingDefault()
+                            updateCurrentTimeAndPrayerInfo()
+                        }
                         clearSyncNotice()
                     } finally {
                         _uiState.update { current ->
@@ -1364,24 +1399,49 @@ class HomeViewModel @Inject constructor(
                         isRefreshing = if (closeRefreshingOnFinish) false else current.isRefreshing
                     )
                 }
+                // Lokasi gagal: jadwal hari ini tetap dari jadwal tersimpan / hitungan lokal.
+                launchSafely("terapkanJadwalTanpaLokasi") { terapkanJadwalTanpaLokasi() }
             }
         )
     }
 
+    /**
+     * Urutan sumber jadwal (A3): (a) jadwal tersimpan untuk hari ini, (b) API kalender 30 hari
+     * (disimpan per tanggal), (c) perhitungan di HP. Koordinat hanya disimpan di HP.
+     */
     private suspend fun syncPrayerTimesByLocation(latitude: Double, longitude: Double) {
+        val hariIni = com.islami.Aha.util.DateUtils.hariIni()
+        jadwalTersimpan.catatLokasi(latitude, longitude)
+        val tersimpan = jadwalTersimpan.tersimpan(hariIni)
+        if (tersimpan != null) terapkanJadwal(tersimpan.jadwal.keFardhuTimes())
 
-        val times = when (
+        when (
             val result = withContext(Dispatchers.IO) {
-                PrayerTimeApiService.fetchTodayFardhuTimesResult(latitude, longitude)
+                PrayerTimeApiService.fetchKalenderResult(latitude, longitude, hariIni)
             }
         ) {
-            is PrayerTimeApiService.FetchResult.Success -> result.times
-            is PrayerTimeApiService.FetchResult.Failure -> {
-                showSyncNotice(result.userMessage)
-                return
+            is PrayerTimeApiService.KalenderResult.Success -> {
+                jadwalTersimpan.simpanKalender(latitude, longitude, result.zona, PrayerTimeApiService.METHOD_ID, result.hari, hariIni)
+                val hari = result.hari.getValue(hariIni)
+                if (hari != tersimpan?.jadwal) terapkanJadwal(hari.keFardhuTimes())
+                markPrayerTimeSyncedFromApi()
+                clearSyncNotice()
+            }
+            is PrayerTimeApiService.KalenderResult.Failure -> {
+                if (tersimpan == null) {
+                    val lokal = jadwalTersimpan.untukTanggal(hariIni)
+                    if (lokal != null) {
+                        terapkanJadwal(lokal.jadwal.keFardhuTimes())
+                        markPrayerTimeComputedLocally()
+                    }
+                    showSyncNotice(result.userMessage)
+                }
             }
         }
+    }
 
+    /** Pasang jadwal [times] ke habit fardhu, kartu Ramadan, dan pengingat. */
+    private suspend fun terapkanJadwal(times: PrayerTimeApiService.FardhuTimes) {
         val mapping = listOf(
             "Sholat Subuh" to times.subuh,
             "Sholat Dzuhur" to times.dzuhur,
@@ -1396,7 +1456,6 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-        markPrayerTimeSyncedFromApi()
         sharedPreferences.edit()
             .putString(KEY_JADWAL_IMSAK, times.imsak.takeIf { HHMM_REGEX.matches(it) })
             .putString(KEY_JADWAL_TERBIT, times.terbit.takeIf { HHMM_REGEX.matches(it) })

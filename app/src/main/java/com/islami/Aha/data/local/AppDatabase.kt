@@ -25,7 +25,7 @@ import com.islami.Aha.data.model.DzikirHabitEntity
         ResearchLogEntity::class,
         DzikirHabitEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -235,6 +235,13 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                     """.trimIndent()
                 )
+            }
+        }
+
+        /** v17: penanda jadwal_tidak_tersedia (A3). HANYA ADD COLUMN nullable; baris lama tetap NULL. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE research_logs ADD COLUMN jadwalTidakTersedia INTEGER")
             }
         }
 

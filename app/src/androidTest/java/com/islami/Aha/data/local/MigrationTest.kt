@@ -39,7 +39,8 @@ class MigrationTest {
         AppDatabase.MIGRATION_12_13,
         AppDatabase.MIGRATION_13_14,
         AppDatabase.MIGRATION_14_15,
-        AppDatabase.MIGRATION_15_16
+        AppDatabase.MIGRATION_15_16,
+        AppDatabase.MIGRATION_16_17
     )
 
     @get:Rule
@@ -277,6 +278,48 @@ class MigrationTest {
         withRoom(name) { room ->
             assertEquals(2, runBlocking { room.researchLogDao().getAll() }.size)
             assertTrue(runBlocking { room.dzikirHabitDao().getAll() }.isEmpty())
+        }
+    }
+
+    // ---------- 16 -> 17: kolom jadwalTidakTersedia (A3), baris lama utuh dengan NULL ----------
+
+    @Test
+    fun migrate16To17_addsNullableColumn_rowsUntouched() {
+        val name = "migration-16-17"
+        val tables = tablesV13 + ("research_logs" to "slotKey")
+        helper.createDatabase(name, 16).apply {
+            seedHabits(this); seedUserHabits(this, withSyncColumns = true); seedCompletions(this, withIsSynced = true)
+            seedContent(this)
+            insert(this, "research_logs", "slotKey" to "${day(0)}_sholat_wajib_subuh",
+                "tanggal" to day(0), "jenisIbadah" to "sholat_wajib", "namaDetail" to "subuh", "namaDetailAsli" to null,
+                "status" to "udzur", "jumlah" to null, "jilid" to null, "jamPencatatan" to null,
+                "sumberPencatatan" to null, "ownerUid" to "uidA", "isSynced" to 1L, "updatedAt" to 5L,
+                "jumlahAyat" to null, "juz" to null, "offsetWaktu" to "+07:00", "selisihMenitDariAdzan" to null,
+                "modePencatatan" to null, "waktuDzikir" to null, "targetHitungan" to null, "durasiDetik" to null)
+            insert(this, "research_logs", "slotKey" to "${day(1)}_sholat_wajib_isya",
+                "tanggal" to day(1), "jenisIbadah" to "sholat_wajib", "namaDetail" to "isya", "namaDetailAsli" to null,
+                "status" to "dikerjakan", "jumlah" to null, "jilid" to null, "jamPencatatan" to 1_791_600_000_000L,
+                "sumberPencatatan" to "buka_aplikasi", "ownerUid" to null, "isSynced" to 0L, "updatedAt" to 6L,
+                "jumlahAyat" to null, "juz" to null, "offsetWaktu" to "+07:00", "selisihMenitDariAdzan" to 40L,
+                "modePencatatan" to null, "waktuDzikir" to null, "targetHitungan" to null, "durasiDetik" to null)
+            close()
+        }
+        val before = helper.runMigrationsAndValidate(name, 16, false).use { db ->
+            tables.associate { (t, pk) -> t to dumpTable(db, t, pk) }
+        }
+        val after = helper.runMigrationsAndValidate(name, 17, true, AppDatabase.MIGRATION_16_17).use { db ->
+            assertEquals(0L, scalar(db, "SELECT COUNT(*) FROM research_logs WHERE jadwalTidakTersedia IS NOT NULL"))
+            tables.filter { it.first != "research_logs" }.associate { (t, pk) -> t to dumpTable(db, t, pk) }
+        }
+        tables.filter { it.first != "research_logs" }.forEach { (t, _) ->
+            assertEquals("isi tabel $t berubah", before.getValue(t), after.getValue(t))
+        }
+        withRoom(name) { room ->
+            val rows = runBlocking { room.researchLogDao().getAll() }.sortedBy { it.tanggal }
+            assertEquals(2, rows.size)
+            assertTrue(rows.all { it.jadwalTidakTersedia == null })
+            assertEquals(40, rows.single { it.status == "dikerjakan" }.selisihMenitDariAdzan)
+            assertEquals(null, rows.single { it.status == "udzur" }.sumberPencatatan)
         }
     }
 

@@ -100,10 +100,8 @@ class ResearchLogRepository @Inject constructor(
         private fun prefixSesiDzikir(tanggal: String, slug: String, idHabit: String) =
             "${tanggal}_${ResearchSchema.Jenis.DZIKIR}_${slug}_${idHabit}_"
 
-        // Kunci jadwal sholat yang ditulis HomeViewModel.
-        private const val KEY_PRAYER_TIME_SOURCE = "prayer_time_source"
-        private const val KEY_PRAYER_TIME_LAST_SYNC_AT = "prayer_time_last_sync_at"
-        private const val PRAYER_TIME_SOURCE_API = "API"
+        /** Penghitung pembatalan centang sholat wajib (A2), dikirim di profil sebagai jumlah_dibatalkan. */
+        const val KEY_JUMLAH_DIBATALKAN = "research_jumlah_dibatalkan"
         private val IQRO_SLOT = IbadahSlot(ResearchSchema.Jenis.IQRO, null, null)
 
         /** Habit bawaan (tabel `habits`). */
@@ -145,10 +143,10 @@ class ResearchLogRepository @Inject constructor(
         // Catatan SELALU disimpan di HP (dzikir/tilawah/iqro hanya ada di tabel ini).
         // Persetujuan penelitian hanya mengatur pengunggahan: lihat syncPending().
         val key = slotKeyOrNull(ref, tanggal) ?: return
-        val selisih = if (ref.slot.jenisIbadah in ResearchSchema.JENIS_DENGAN_SELISIH) {
+        val (selisih, jadwalTidakTersedia) = if (ref.slot.jenisIbadah in ResearchSchema.JENIS_DENGAN_SELISIH) {
             hitungSelisihAdzan(ref.slot, tanggal, jamPencatatanMs)
         } else {
-            null
+            null to false
         }
         researchLogDao.upsert(
             ResearchLogEntity(
@@ -170,6 +168,7 @@ class ResearchLogRepository @Inject constructor(
                 juz = juz,
                 offsetWaktu = ResearchTime.offsetString(jamPencatatanMs),
                 selisihMenitDariAdzan = selisih,
+                jadwalTidakTersedia = jadwalTidakTersedia.takeIf { it },
                 modePencatatan = modePencatatan,
                 waktuDzikir = waktuDzikir,
                 targetHitungan = targetHitungan,
@@ -279,9 +278,10 @@ class ResearchLogRepository @Inject constructor(
                         status = ResearchSchema.Status.UDZUR,
                         jumlah = null,
                         jilid = null,
-                        // Hasil penyimpulan aplikasi: tanpa jam & sumber (aturan validJamDanSumber).
+                        // Hasil penyimpulan aplikasi dari Mode Cuti: tanpa jam; sumber diberi nilai
+                        // jelas supaya tidak tertukar dengan data rusak (aturan validJamDanSumber).
                         jamPencatatan = null,
-                        sumberPencatatan = null,
+                        sumberPencatatan = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI,
                         ownerUid = currentUid(),
                         isSynced = false,
                         updatedAt = sekarang,
@@ -328,10 +328,36 @@ class ResearchLogRepository @Inject constructor(
     /** slotKey lokal [ref] pada [tanggal] (null bila tidak sah), untuk mencocokkan status di UI. */
     fun slotKey(ref: SlotRef?, tanggal: String): String? = ref?.let { slotKeyOrNull(it, tanggal) }
 
-    /** Centang dibatalkan (keputusan C): baris dihapus, bukan diubah jadi "tidak". */
+    /** Hapus baris slot [ref] (keputusan C: baris dihapus, bukan diubah jadi "tidak"). */
     suspend fun remove(ref: SlotRef?, tanggal: String) {
         ref ?: return
         removeBySlotKey(slotKeyOrNull(ref, tanggal) ?: return)
+    }
+
+    /**
+     * PENGGUNA membatalkan centang (keputusan C tetap: baris dihapus; status di dataset selalu
+     * keadaan akhir, slot kosong ditangani aturan inferensi). Bila yang dibatalkan adalah sholat
+     * wajib "dikerjakan", penghitung jumlah_dibatalkan bertambah 1 (A2, indikator kualitas data).
+     * Pembersihan slot lawan Jumat/Dzuhur dan "Ganti Dzuhur" memakai [remove], tidak dihitung.
+     */
+    suspend fun batalkanCentang(ref: SlotRef?, tanggal: String) {
+        ref ?: return
+        val key = slotKeyOrNull(ref, tanggal) ?: return
+        val lama = researchLogDao.getBySlotKey(key)
+        removeBySlotKey(key)
+        if (lama != null && lama.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB &&
+            lama.status == ResearchSchema.Status.DIKERJAKAN
+        ) {
+            tambahJumlahDibatalkan()
+        }
+    }
+
+    /** Jumlah pembatalan centang sholat wajib di HP ini (A2). */
+    fun jumlahDibatalkan(): Int = sharedPreferences.getInt(KEY_JUMLAH_DIBATALKAN, 0)
+
+    private fun tambahJumlahDibatalkan() {
+        val baru = (jumlahDibatalkan() + 1).coerceAtMost(ResearchSchema.Profil.JUMLAH_DIBATALKAN_MAKS)
+        sharedPreferences.edit().putInt(KEY_JUMLAH_DIBATALKAN, baru).apply()
     }
 
     suspend fun removeBySlotKey(key: String) {
@@ -515,16 +541,24 @@ class ResearchLogRepository @Inject constructor(
         return true
     }
 
-    private suspend fun hitungSelisihAdzan(slot: IbadahSlot, tanggal: String, jamMs: Long): Int? {
-        val acuan = ResearchTime.habitAcuanAdzan(slot.jenisIbadah, slot.namaDetail) ?: return null
-        val adzan = runCatching { habitDao.getFardhuHabits().firstOrNull { it.name == acuan }?.time }.getOrNull()
+    private val jadwalTersimpan by lazy { com.islami.Aha.data.jadwal.JadwalSholatTersimpan(sharedPreferences) }
+
+    /**
+     * (selisih menit dari adzan, jadwal_tidak_tersedia). Jadwal = jadwal TANGGAL IBADAH: tersimpan
+     * (kalender API) atau hitungan lokal dari lokasi terakhir (A3). Tidak ada lokasi sama sekali =
+     * selisih null dengan penanda jadwal_tidak_tersedia = true. Slot tanpa acuan adzan (dzikir bada
+     * sholat, sebelum tidur, bebas) = (null, false): bukan karena jadwalnya tidak ada.
+     */
+    private fun hitungSelisihAdzan(slot: IbadahSlot, tanggal: String, jamMs: Long): Pair<Int?, Boolean> {
+        val waktu = ResearchTime.waktuAcuanAdzan(slot.jenisIbadah, slot.namaDetail) ?: return null to false
+        val hari = runCatching { java.time.LocalDate.parse(tanggal) }.getOrNull() ?: return null to false
+        val jadwal = runCatching { jadwalTersimpan.untukTanggal(hari) }.getOrNull() ?: return null to true
         return ResearchTime.selisihMenitDariAdzan(
             jamPencatatanMs = jamMs,
             tanggalIbadah = tanggal,
-            adzanHHmm = adzan,
-            jadwalDariLokasi = sharedPreferences.getString(KEY_PRAYER_TIME_SOURCE, null) == PRAYER_TIME_SOURCE_API,
-            jadwalDisinkronMs = sharedPreferences.getLong(KEY_PRAYER_TIME_LAST_SYNC_AT, 0L)
-        )
+            adzanHHmm = jadwal.jadwal.waktu(waktu),
+            zonaJadwal = jadwal.zona
+        ) to false
     }
 
     /** Iqro (dan metode sejenis): posisi terakhir, satu baris per hari yang menimpa. */
@@ -572,6 +606,7 @@ class ResearchLogRepository @Inject constructor(
                     juz = doc.getLong(ResearchSchema.Log.JUZ)?.toInt(),
                     offsetWaktu = doc.getString(ResearchSchema.Log.OFFSET_WAKTU) ?: return@mapNotNull null,
                     selisihMenitDariAdzan = doc.getLong(ResearchSchema.Log.SELISIH_MENIT_DARI_ADZAN)?.toInt(),
+                    jadwalTidakTersedia = doc.getBoolean(ResearchSchema.Log.JADWAL_TIDAK_TERSEDIA)?.takeIf { it },
                     modePencatatan = doc.getString(ResearchSchema.Log.MODE_PENCATATAN),
                     waktuDzikir = doc.getString(ResearchSchema.Log.WAKTU_DZIKIR),
                     targetHitungan = doc.getLong(ResearchSchema.Log.TARGET_HITUNGAN)?.toInt(),
@@ -737,7 +772,8 @@ class ResearchLogRepository @Inject constructor(
         // sudah terkirim sebelum field ini ada dikirim ulang sekali.
         val manufaktur = manufakturPerangkat()
         val kode = kodeResponden()
-        if (sharedPreferences.getString(kunci, null) == sidikProfil(awal, manufaktur, kode)) return true
+        val dibatalkan = jumlahDibatalkan()
+        if (sharedPreferences.getString(kunci, null) == sidikProfil(awal, manufaktur, kode, dibatalkan)) return true
         val db = firestore ?: return false
         val ref = db.collection(ResearchSchema.COLLECTION_USERS).document(uid)
         val sidik = withTimeout(WRITE_TIMEOUT_MS) {
@@ -755,6 +791,8 @@ class ResearchLogRepository @Inject constructor(
                 putAll(isi)
                 // manufaktur null tidak dikirim (rules: string 1-64 bila ada).
                 if (manufaktur != null) put(ResearchSchema.Profil.MANUFAKTUR, manufaktur)
+                // A2: penghitung pembatalan centang sholat wajib (indikator kualitas data, bukan fitur).
+                put(ResearchSchema.Profil.JUMLAH_DIBATALKAN, dibatalkan.toLong())
                 // Kode responden opsional: kosong di HP = dihapus dari server bila pernah ada.
                 when {
                     kode != null -> put(ResearchSchema.Profil.KODE_RESPONDEN, kode)
@@ -770,7 +808,7 @@ class ResearchLogRepository @Inject constructor(
                 put(ResearchSchema.Profil.DITARIK_PADA, FieldValue.delete())
             }
             ref.set(tulis, SetOptions.merge()).await()
-            sidikProfil(isi, manufaktur, kode)
+            sidikProfil(isi, manufaktur, kode, dibatalkan)
         } ?: return false
         sharedPreferences.edit().putString(kunci, sidik).apply()
         return true
@@ -799,8 +837,8 @@ class ResearchLogRepository @Inject constructor(
         if (penarikanTertunda() == uid) sharedPreferences.edit().remove(KEY_PENARIKAN_TERTUNDA).apply()
     }
 
-    private fun sidikProfil(isi: Map<String, Any?>, manufaktur: String?, kode: String?): String =
-        (isi.values + manufaktur + kode).joinToString("|")
+    private fun sidikProfil(isi: Map<String, Any?>, manufaktur: String?, kode: String?, dibatalkan: Int): String =
+        (isi.values + manufaktur + kode + dibatalkan).joinToString("|")
 
     /** Build.MANUFACTURER apa adanya (dipangkas, maks 64 huruf), null bila kosong. */
     private fun manufakturPerangkat(): String? =
@@ -850,7 +888,14 @@ class ResearchLogRepository @Inject constructor(
             ResearchSchema.slotKey(tanggal, ref.slot.jenisIbadah, ref.slot.namaDetail, ref.localId)
         }.onFailure { runCatching { com.islami.Aha.util.logCrashlyticsSafe(it) } }.getOrNull()
 
-    private fun ResearchLogEntity.toFirestore(uid: String): Map<String, Any?> = mapOf(
+    private fun ResearchLogEntity.toFirestore(uid: String): Map<String, Any?> = buildMap {
+        putAll(toFirestoreWajib(uid))
+        // Opsional (rules: hasOnly, bukan hasAll): hanya dikirim bila benar, supaya dokumen
+        // dari versi lama dan baris biasa tidak berubah bentuk.
+        if (jadwalTidakTersedia == true) put(ResearchSchema.Log.JADWAL_TIDAK_TERSEDIA, true)
+    }
+
+    private fun ResearchLogEntity.toFirestoreWajib(uid: String): Map<String, Any?> = mapOf(
         ResearchSchema.Log.USER_ID to uid,
         ResearchSchema.Log.TANGGAL to tanggal,
         ResearchSchema.Log.JENIS_IBADAH to jenisIbadah,

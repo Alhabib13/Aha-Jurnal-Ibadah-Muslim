@@ -51,5 +51,10 @@ data class ResearchLogEntity(
     /** Dzikir: target hitungan pilihan pengguna; null = tanpa target. Kolom v15. */
     val targetHitungan: Int? = null,
     /** Dzikir mode layar: durasi membaca (detik); null pada mode centang. Kolom v15. */
-    val durasiDetik: Int? = null
+    val durasiDetik: Int? = null,
+    /**
+     * true = selisih adzan tidak bisa dihitung karena jadwal sholat tidak tersedia sama sekali (A3).
+     * null untuk semua baris lain. Kolom v17.
+     */
+    val jadwalTidakTersedia: Boolean? = null
 )
