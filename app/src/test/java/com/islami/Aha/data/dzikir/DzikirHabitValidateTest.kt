@@ -25,12 +25,17 @@ class DzikirHabitValidateTest {
     )
 
     @Test
-    fun `semua 9 entri katalog bisa ditambahkan dalam mode centang tanpa target`() {
+    fun `8 entri katalog bisa ditambahkan dalam mode centang tanpa target, dzikir setelah sholat tidak`() {
         assertEquals(9, katalog.size)
-        katalog.forEach { e ->
+        katalog.filter { it.slug != ResearchSchema.Detail.DZIKIR_BADA_SHOLAT }.forEach { e ->
             val nama = if (e.slug == ResearchSchema.Detail.DZIKIR_LAINNYA) "Hizib" else null
             assertNull(e.slug, DzikirHabitRepository.validate(DzikirHabitDraft(e.slug, namaDetailAsli = nama), katalog, emptyList()))
         }
+        // Paket 1: dilebur ke tombol di kartu sholat fardhu.
+        assertEquals(
+            DzikirHabitRepository.PESAN_DZIKIR_SETELAH_SHOLAT,
+            DzikirHabitRepository.validate(DzikirHabitDraft(ResearchSchema.Detail.DZIKIR_BADA_SHOLAT), katalog, emptyList())
+        )
     }
 
     @Test

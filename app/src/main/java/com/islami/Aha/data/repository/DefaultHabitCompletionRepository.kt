@@ -113,12 +113,21 @@ class DefaultHabitCompletionRepository @Inject constructor(
      * dan flag tampilan `isCompleted` (khusus hari ini) tidak disentuh.
      * Mengembalikan null bila habit tidak ada atau [dateKey] di masa depan.
      * `berubah` = false bila statusnya sudah sama.
+     *
+     * Paket 1 (sholat wajib): keterangan_waktu dihitung dari jendela waktu tanggal itu
+     * (lihat [ResearchLogRepository.keteranganWaktu]); [jawabanTerlambat] = jawaban "Kapan kamu sholat?"
+     * bila dicentang setelah waktunya habis, [alasanQadha] = alasan bila jawabannya qadha,
+     * [caraSholat] = pilihan di kartu (null = tidak ditanya, mis. dari notifikasi).
      */
     suspend fun setCompleted(
         habitId: Int,
         completed: Boolean,
         sumber: String = ResearchSchema.Sumber.BUKA_APLIKASI,
-        dateKey: String = DateUtils.getTodayKey()
+        dateKey: String = DateUtils.getTodayKey(),
+        jawabanTerlambat: String? = null,
+        alasanQadha: String? = null,
+        caraSholat: String? = null,
+        nowMs: Long = System.currentTimeMillis()
     ): Hasil? {
         ensureDailyReset()
         val habit = habitDao.getHabitById(habitId) ?: return null
@@ -139,11 +148,21 @@ class DefaultHabitCompletionRepository @Inject constructor(
         )
         val researchSlot = slotUntuk(habit, dateKey)
         val lawan = slotLawan(researchSlot)
+        val keterangan = if (completed && researchSlot?.slot?.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB) {
+            researchLogRepository.keteranganWaktu(researchSlot.slot.namaDetail, dateKey, nowMs, jawabanTerlambat)
+        } else null
         appDatabase.withTransaction {
             if (hariIni) habitDao.updateHabit(habit.copy(isCompleted = completed))
             if (completed) {
                 habitCompletionDao.insert(record)
-                researchLogRepository.recordDikerjakan(researchSlot, dateKey, sumber = sumber)
+                researchLogRepository.recordDikerjakan(
+                    researchSlot, dateKey,
+                    jamPencatatanMs = nowMs,
+                    sumber = sumber,
+                    keteranganWaktu = keterangan,
+                    alasanTertinggal = alasanQadha,
+                    caraSholat = caraSholat
+                )
             } else {
                 habitCompletionDao.deleteByHabitAndDate(key, dateKey)
                 researchLogRepository.batalkanCentang(researchSlot, dateKey)
@@ -173,13 +192,14 @@ class DefaultHabitCompletionRepository @Inject constructor(
     suspend fun markTertinggal(
         habitId: Int,
         dateKey: String = DateUtils.getTodayKey(),
-        sumber: String = ResearchSchema.Sumber.DARI_NOTIFIKASI
+        sumber: String = ResearchSchema.Sumber.DARI_NOTIFIKASI,
+        alasan: String? = null
     ): Boolean {
         val habit = habitDao.getHabitById(habitId) ?: return false
         if (dateKey > DateUtils.getTodayKey() || isCompletedOn(habitId, dateKey)) return false
         val slot = slotUntuk(habit, dateKey)
         val ditulis = appDatabase.withTransaction {
-            researchLogRepository.recordTidakDariNotifikasi(slot, dateKey, sumber = sumber).also { ok ->
+            researchLogRepository.recordTidakDariNotifikasi(slot, dateKey, sumber = sumber, alasanTertinggal = alasan).also { ok ->
                 if (ok) researchLogRepository.remove(slotLawan(slot), dateKey)
             }
         }
@@ -187,6 +207,43 @@ class DefaultHabitCompletionRepository @Inject constructor(
         researchLogRepository.scheduleUpload()
         AhaWidgetUpdater.requestUpdate(context)
         return true
+    }
+
+    /**
+     * Paket 1: posisi [nowMs] terhadap waktu sholat habit [habitId] pada [dateKey]; null bila bukan
+     * sholat wajib atau jadwal tidak tersedia (tidak dikunci, tidak ditanya).
+     */
+    suspend fun posisiSholat(habitId: Int, dateKey: String, nowMs: Long = System.currentTimeMillis()): com.islami.Aha.data.jadwal.JendelaSholat.Posisi? {
+        val habit = habitDao.getHabitById(habitId) ?: return null
+        val slot = slotUntuk(habit, dateKey)?.takeIf { it.slot.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB } ?: return null
+        return researchLogRepository.jendelaSholat(slot.slot.namaDetail, dateKey)?.posisi(nowMs)
+    }
+
+    /** Paket 1: jawaban alasan sesudah "Tertinggal" atau sesudah memilih qadha. */
+    suspend fun setAlasanTertinggal(habitId: Int, dateKey: String, alasan: String?): Boolean {
+        val habit = habitDao.getHabitById(habitId) ?: return false
+        if (!researchLogRepository.setAlasanTertinggal(slotUntuk(habit, dateKey), dateKey, alasan)) return false
+        researchLogRepository.scheduleUpload()
+        return true
+    }
+
+    /** Paket 1: cara sholat diganti di kartu yang sudah dicentang. */
+    suspend fun setCaraSholat(habitId: Int, dateKey: String, cara: String): Boolean {
+        val habit = habitDao.getHabitById(habitId) ?: return false
+        if (!researchLogRepository.setCaraSholat(slotUntuk(habit, dateKey), dateKey, cara)) return false
+        researchLogRepository.scheduleUpload()
+        return true
+    }
+
+    /** Paket 1: tombol "+ Dzikir setelah sholat" di kartu sholat wajib [habitId]; [catat] = false membatalkan. */
+    suspend fun dzikirSetelahSholat(habitId: Int, dateKey: String, catat: Boolean): Boolean {
+        val habit = habitDao.getHabitById(habitId) ?: return false
+        val detail = slotUntuk(habit, dateKey)?.takeIf { it.slot.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB }
+            ?.slot?.namaDetail ?: return false
+        val ok = if (catat) researchLogRepository.catatDzikirSetelahSholat(detail, dateKey)
+        else researchLogRepository.batalDzikirSetelahSholat(detail, dateKey)
+        if (ok) researchLogRepository.scheduleUpload()
+        return ok
     }
 
     /** "Tertinggal" dibatalkan dari Beranda: baris "tidak" dihapus (baris "dikerjakan" tidak disentuh). */

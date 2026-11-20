@@ -251,6 +251,8 @@ fun HomeScreen(
             onTandaiTertinggalSunnah = viewModel::tandaiTertinggalSunnah,
             onBatalkanTertinggalSunnah = viewModel::batalkanTertinggalSunnah,
             onGantiTengahHari = viewModel::gantiTengahHari,
+            onGantiCaraSholat = viewModel::gantiCaraSholat,
+            onDzikirSetelahSholat = viewModel::dzikirSetelahSholat,
             onToggleHabitReminder = viewModel::toggleReminderEnabled,
             onNavigateToAddHabit = onNavigateToAddHabit,
             onNavigateToAddDzikir = onNavigateToAddDzikir,
@@ -322,6 +324,20 @@ fun HomeScreen(
 
         if (uiState.showKhatamDialog) {
             KhatamDialog(onDismiss = viewModel::dismissKhatamDialog)
+        }
+
+        // Paket 1: pertanyaan kartu sholat wajib (satu ketukan per jawaban).
+        when (val p = uiState.pertanyaanSholat) {
+            is PertanyaanSholat.Terlambat -> com.islami.Aha.ui.home.components.DialogKapanSholat(
+                namaSholat = p.habit.name.removePrefix("Sholat "),
+                onJawab = { viewModel.jawabSholatTerlambat(p.habit, it) },
+                onBatal = viewModel::tutupPertanyaanSholat
+            )
+            is PertanyaanSholat.Alasan -> com.islami.Aha.ui.home.components.DialogAlasanTertinggal(
+                namaSholat = p.habit.name.removePrefix("Sholat "),
+                onJawab = { viewModel.jawabAlasanTertinggal(p.habit, it) }
+            )
+            null -> Unit
         }
 
         if (uiState.showResearchNotice) {
@@ -501,6 +517,8 @@ fun HomeScreenContent(
     onTandaiTertinggalSunnah: (com.islami.Aha.domain.model.SunnahHabit) -> Unit = {},
     onBatalkanTertinggalSunnah: (com.islami.Aha.domain.model.SunnahHabit) -> Unit = {},
     onGantiTengahHari: (Habit, Boolean) -> Unit = { _, _ -> },
+    onGantiCaraSholat: (Habit, String) -> Unit = { _, _ -> },
+    onDzikirSetelahSholat: (Habit, Boolean) -> Unit = { _, _ -> },
     onToggleHabitReminder: (Habit) -> Unit,
     onNavigateToAddHabit: () -> Unit,
     onNavigateToAddDzikir: () -> Unit = onNavigateToAddHabit,
@@ -743,7 +761,15 @@ fun HomeScreenContent(
                         onTertinggal = if (uiState.sholatWajib(habit)) ({ onTandaiTertinggal(habit) }) else null,
                         onBatalTertinggal = { onBatalkanTertinggal(habit) },
                         opsiJumat = uiState.opsiJumat(habit),
-                        onGantiTengahHari = { keDzuhur -> onGantiTengahHari(habit, keDzuhur) }
+                        onGantiTengahHari = { keDzuhur -> onGantiTengahHari(habit, keDzuhur) },
+                        terkunci = uiState.terkunci(habit),
+                        caraSholat = uiState.caraSholat(habit),
+                        // Jumat selalu berjamaah di masjid: tanpa pilihan.
+                        onCaraSholat = if (uiState.sholatWajib(habit) &&
+                            uiState.detailSholat(habit) != com.islami.Aha.data.research.ResearchSchema.Detail.JUMAT
+                        ) ({ cara -> onGantiCaraSholat(habit, cara) }) else null,
+                        dzikirSetelah = uiState.dzikirSetelah(habit),
+                        onDzikirSetelah = { catat -> onDzikirSetelahSholat(habit, catat) }
                     )
                 }
                 // User-added sunnah habits (from AddHabitScreen)

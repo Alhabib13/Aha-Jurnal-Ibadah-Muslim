@@ -56,5 +56,13 @@ data class ResearchLogEntity(
      * true = selisih adzan tidak bisa dihitung karena jadwal sholat tidak tersedia sama sekali (A3).
      * null untuk semua baris lain. Kolom v17.
      */
-    val jadwalTidakTersedia: Boolean? = null
+    val jadwalTidakTersedia: Boolean? = null,
+    /** Paket 1, kolom v18. Sholat wajib dikerjakan: tepat_waktu / dicatat_terlambat / qadha; null = tidak diketahui. */
+    val keteranganWaktu: String? = null,
+    /** Paket 1, kolom v18. Sholat wajib "tidak" atau qadha: alasan pilihan pengguna; null = tidak menjawab. */
+    val alasanTertinggal: String? = null,
+    /** Paket 1, kolom v18. Sholat wajib dikerjakan: sendiri / berjamaah_rumah / berjamaah_masjid. */
+    val caraSholat: String? = null,
+    /** Paket 1, kolom v18. Dzikir setelah sholat dari kartu sholat: subuh..isya. */
+    val terkaitSholat: String? = null
 )

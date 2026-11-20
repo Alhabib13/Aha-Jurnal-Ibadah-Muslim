@@ -19,6 +19,8 @@ import com.islami.Aha.data.local.DzikirHabitDao
 import com.islami.Aha.data.local.HabitDao
 import com.islami.Aha.data.quran.TilawahRange
 import com.islami.Aha.data.local.ResearchLogDao
+import com.islami.Aha.data.jadwal.JadwalSholatTersimpan
+import com.islami.Aha.data.jadwal.JendelaSholat
 import com.islami.Aha.data.model.DeletedSyncRecord
 import com.islami.Aha.data.model.ResearchLogEntity
 import com.islami.Aha.data.repository.CloudSyncStatus
@@ -102,6 +104,11 @@ class ResearchLogRepository @Inject constructor(
 
         /** Penghitung pembatalan centang sholat wajib (A2), dikirim di profil sebagai jumlah_dibatalkan. */
         const val KEY_JUMLAH_DIBATALKAN = "research_jumlah_dibatalkan"
+        /** Paket 1: cara sholat terakhir yang dipilih, bawaan saat mencentang berikutnya. */
+        const val KEY_CARA_SHOLAT_TERAKHIR = "research_cara_sholat_terakhir"
+
+        /** idHabit sesi dzikir_bada_sholat dari kartu sholat: satu "habit" tetap per waktu sholat. */
+        fun idDzikirSetelah(terkait: String) = "setelah-$terkait"
         private val IQRO_SLOT = IbadahSlot(ResearchSchema.Jenis.IQRO, null, null)
 
         /** Habit bawaan (tabel `habits`). */
@@ -137,7 +144,11 @@ class ResearchLogRepository @Inject constructor(
         modePencatatan: String? = null,
         waktuDzikir: String? = null,
         targetHitungan: Int? = null,
-        durasiDetik: Int? = null
+        durasiDetik: Int? = null,
+        keteranganWaktu: String? = null,
+        alasanTertinggal: String? = null,
+        caraSholat: String? = null,
+        terkaitSholat: String? = null
     ) {
         ref ?: return
         // Catatan SELALU disimpan di HP (dzikir/tilawah/iqro hanya ada di tabel ini).
@@ -173,7 +184,17 @@ class ResearchLogRepository @Inject constructor(
                 waktuDzikir = waktuDzikir,
                 targetHitungan = targetHitungan,
                 // Mode centang: jumlah & durasi WAJIB null (tidak tahu != nol, jangan diisi target).
-                durasiDetik = if (modePencatatan == ResearchSchema.ModePencatatan.LAYAR) durasiDetik else null
+                durasiDetik = if (modePencatatan == ResearchSchema.ModePencatatan.LAYAR) durasiDetik else null,
+                // Paket 1: nilai di luar skema / jenis yang salah dibuang (sama dengan firestore.rules).
+                keteranganWaktu = keteranganWaktu.takeIf { sholatWajib(ref) && it in ResearchSchema.KETERANGAN_WAKTU },
+                alasanTertinggal = alasanTertinggal.takeIf {
+                    sholatWajib(ref) && keteranganWaktu == ResearchSchema.KeteranganWaktu.QADHA && it in ResearchSchema.ALASAN_TERTINGGAL
+                },
+                caraSholat = caraSholatSah(ref, caraSholat),
+                terkaitSholat = terkaitSholat.takeIf {
+                    ref.slot.jenisIbadah == ResearchSchema.Jenis.DZIKIR &&
+                        ref.slot.namaDetail == ResearchSchema.Detail.DZIKIR_BADA_SHOLAT && it in ResearchSchema.TERKAIT_SHOLAT
+                }
             )
         )
         // Dicentang ulang sebelum hapusan sempat terkirim: cukup timpa dokumennya.
@@ -191,7 +212,8 @@ class ResearchLogRepository @Inject constructor(
         ref: SlotRef?,
         tanggal: String,
         jamPencatatanMs: Long = System.currentTimeMillis(),
-        sumber: String = ResearchSchema.Sumber.DARI_NOTIFIKASI
+        sumber: String = ResearchSchema.Sumber.DARI_NOTIFIKASI,
+        alasanTertinggal: String? = null
     ): Boolean {
         if (sumber !in SUMBER_TERTINGGAL) return false
         ref ?: return false
@@ -220,11 +242,132 @@ class ResearchLogRepository @Inject constructor(
                 modePencatatan = null,
                 waktuDzikir = null,
                 targetHitungan = null,
-                durasiDetik = null
+                durasiDetik = null,
+                alasanTertinggal = alasanTertinggal.takeIf { sholatWajib(ref) && it in ResearchSchema.ALASAN_TERTINGGAL }
             )
         )
         deletedSyncDao.deleteByRecordIdAndType(key, RECORD_TYPE)
         return true
+    }
+
+    // ---------- Paket 1: keterangan sholat wajib ----------
+
+    private fun sholatWajib(ref: SlotRef) = ref.slot.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB
+
+    /** cara_sholat yang disimpan: Sholat Jumat selalu berjamaah_masjid; jenis selain sholat wajib null. */
+    private fun caraSholatSah(ref: SlotRef, cara: String?): String? = when {
+        !sholatWajib(ref) -> null
+        ref.slot.namaDetail == ResearchSchema.Detail.JUMAT -> ResearchSchema.CaraSholat.BERJAMAAH_MASJID
+        else -> cara.takeIf { it in ResearchSchema.CARA_SHOLAT }
+    }
+
+    /**
+     * Jendela waktu sholat [detail] pada [tanggal] dari jadwal tanggal itu (tersimpan / dihitung di HP).
+     * null = jadwal tidak tersedia: kartu tidak dikunci dan keterangan_waktu tidak bisa ditentukan (A3.5).
+     */
+    fun jendelaSholat(detail: String?, tanggal: String): JendelaSholat.Rentang? = runCatching {
+        val (hari, jadwal, besok) = jadwalDanBesok(tanggal) ?: return null
+        JendelaSholat.waktuSholat(detail, hari, jadwal.jadwal, jadwal.zona, besok)
+    }.getOrNull()
+
+    /** Rentang tombol "+ Dzikir setelah sholat" untuk [detail] pada [tanggal]; null = tidak dikunci. */
+    fun jendelaDzikirSetelah(detail: String?, tanggal: String): JendelaSholat.Rentang? = runCatching {
+        val (hari, jadwal, besok) = jadwalDanBesok(tanggal) ?: return null
+        JendelaSholat.waktuDzikirSetelah(detail, hari, jadwal.jadwal, jadwal.zona, besok)
+    }.getOrNull()
+
+    private fun jadwalDanBesok(tanggal: String): Triple<java.time.LocalDate, JadwalSholatTersimpan.Hasil, com.islami.Aha.data.jadwal.JadwalHari?>? {
+        val hari = runCatching { java.time.LocalDate.parse(tanggal) }.getOrNull() ?: return null
+        val jadwal = jadwalTersimpan.untukTanggal(hari) ?: return null
+        val besok = jadwalTersimpan.untukTanggal(hari.plusDays(1))?.takeIf { it.zona == jadwal.zona }?.jadwal
+        return Triple(hari, jadwal, besok)
+    }
+
+    /**
+     * keterangan_waktu otomatis untuk centang sholat wajib [detail] pada [tanggal] di [nowMs]:
+     * di dalam waktunya = tepat_waktu; setelah waktunya habis = [jawabanTerlambat] (dicatat_terlambat /
+     * qadha, dari pertanyaan "Kapan kamu sholat ...?"; null bila tidak ditanya, mis. dari notifikasi);
+     * sebelum masuk atau jadwal tidak tersedia = null (tidak diketahui).
+     */
+    fun keteranganWaktu(detail: String?, tanggal: String, nowMs: Long, jawabanTerlambat: String?): String? =
+        when (jendelaSholat(detail, tanggal)?.posisi(nowMs)) {
+            JendelaSholat.Posisi.DALAM_WAKTU -> ResearchSchema.KeteranganWaktu.TEPAT_WAKTU
+            JendelaSholat.Posisi.SUDAH_HABIS -> jawabanTerlambat.takeIf {
+                it == ResearchSchema.KeteranganWaktu.DICATAT_TERLAMBAT || it == ResearchSchema.KeteranganWaktu.QADHA
+            }
+            else -> null
+        }
+
+    /** Pilihan cara sholat terakhir (bawaan berikutnya); awal: sendiri. */
+    fun caraSholatTerakhir(): String =
+        sharedPreferences.getString(KEY_CARA_SHOLAT_TERAKHIR, null)?.takeIf { it in ResearchSchema.CARA_SHOLAT }
+            ?: ResearchSchema.CaraSholat.SENDIRI
+
+    /**
+     * Pengguna mengganti cara sholat di kartu yang sudah dicentang; pilihan ini juga menjadi bawaan
+     * berikutnya. false bila baris bukan sholat wajib "dikerjakan" atau slotnya Jumat.
+     */
+    suspend fun setCaraSholat(ref: SlotRef?, tanggal: String, cara: String): Boolean {
+        ref ?: return false
+        if (cara !in ResearchSchema.CARA_SHOLAT) return false
+        if (ref.slot.namaDetail == ResearchSchema.Detail.JUMAT) return false
+        sharedPreferences.edit().putString(KEY_CARA_SHOLAT_TERAKHIR, cara).apply()
+        return perbarui(ref, tanggal) { row ->
+            if (row.status != ResearchSchema.Status.DIKERJAKAN || row.caraSholat == cara) null
+            else row.copy(caraSholat = cara)
+        }
+    }
+
+    /**
+     * Alasan dari pertanyaan sesudah "Tertinggal" atau sesudah memilih qadha. Hanya untuk baris sholat
+     * wajib berstatus "tidak", atau "dikerjakan" dengan keterangan_waktu = qadha.
+     */
+    suspend fun setAlasanTertinggal(ref: SlotRef?, tanggal: String, alasan: String?): Boolean {
+        ref ?: return false
+        if (alasan != null && alasan !in ResearchSchema.ALASAN_TERTINGGAL) return false
+        return perbarui(ref, tanggal) { row ->
+            val boleh = row.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB && (
+                row.status == ResearchSchema.Status.TIDAK ||
+                    (row.status == ResearchSchema.Status.DIKERJAKAN && row.keteranganWaktu == ResearchSchema.KeteranganWaktu.QADHA)
+                )
+            if (!boleh || row.alasanTertinggal == alasan) null else row.copy(alasanTertinggal = alasan)
+        }
+    }
+
+    /** Ubah satu baris yang sudah ada lalu tandai belum terkirim. [ubah] mengembalikan null = tidak berubah. */
+    private suspend fun perbarui(ref: SlotRef, tanggal: String, ubah: (ResearchLogEntity) -> ResearchLogEntity?): Boolean {
+        val key = slotKeyOrNull(ref, tanggal) ?: return false
+        val row = researchLogDao.getBySlotKey(key) ?: return false
+        val baru = ubah(row) ?: return false
+        researchLogDao.upsert(baru.copy(isSynced = false, updatedAt = System.currentTimeMillis()))
+        return true
+    }
+
+    // ---------- Paket 1: dzikir setelah sholat (tombol di kartu sholat wajib) ----------
+
+    /**
+     * Catat dzikir setelah sholat [detailSholat] (mode centang, waktu bada_sholat, terkait_sholat).
+     * Satu catatan per waktu sholat per hari: bila sudah ada, tidak menambah baris.
+     */
+    suspend fun catatDzikirSetelahSholat(detailSholat: String?, tanggal: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val terkait = JendelaSholat.terkaitSholat(detailSholat) ?: return false
+        val idHabit = idDzikirSetelah(terkait)
+        if (getDzikirSessions(ResearchSchema.Detail.DZIKIR_BADA_SHOLAT, idHabit, tanggal).isNotEmpty()) return false
+        return recordDzikirSession(
+            slug = ResearchSchema.Detail.DZIKIR_BADA_SHOLAT,
+            idHabit = idHabit,
+            tanggal = tanggal,
+            modePencatatan = ResearchSchema.ModePencatatan.CENTANG,
+            waktuDzikir = ResearchSchema.WaktuDzikir.BADA_SHOLAT,
+            nowMs = nowMs,
+            terkaitSholat = terkait
+        ) != null
+    }
+
+    /** Batalkan dzikir setelah sholat [detailSholat] hari itu (baris dihapus). */
+    suspend fun batalDzikirSetelahSholat(detailSholat: String?, tanggal: String): Boolean {
+        val terkait = JendelaSholat.terkaitSholat(detailSholat) ?: return false
+        return removeLatestDzikirSession(ResearchSchema.Detail.DZIKIR_BADA_SHOLAT, idDzikirSetelah(terkait), tanggal)
     }
 
     // ---------- Mode Cuti: status udzur (Tahap 5) ----------
@@ -485,7 +628,8 @@ class ResearchLogRepository @Inject constructor(
         durasiDetik: Int? = null,
         namaDetailAsli: String? = null,
         nowMs: Long = System.currentTimeMillis(),
-        sumber: String = ResearchSchema.Sumber.BUKA_APLIKASI
+        sumber: String = ResearchSchema.Sumber.BUKA_APLIKASI,
+        terkaitSholat: String? = null
     ): String? {
         if (slug !in ResearchSchema.DETAIL_PER_JENIS.getValue(ResearchSchema.Jenis.DZIKIR)) return null
         if (modePencatatan !in ResearchSchema.MODE_PENCATATAN || waktuDzikir !in ResearchSchema.WAKTU_DZIKIR) return null
@@ -504,7 +648,8 @@ class ResearchLogRepository @Inject constructor(
             modePencatatan = modePencatatan,
             waktuDzikir = waktuDzikir,
             targetHitungan = targetHitungan,
-            durasiDetik = durasiDetik
+            durasiDetik = durasiDetik,
+            terkaitSholat = terkaitSholat
         )
         return slotKeyOrNull(ref, tanggal)
     }
@@ -610,7 +755,11 @@ class ResearchLogRepository @Inject constructor(
                     modePencatatan = doc.getString(ResearchSchema.Log.MODE_PENCATATAN),
                     waktuDzikir = doc.getString(ResearchSchema.Log.WAKTU_DZIKIR),
                     targetHitungan = doc.getLong(ResearchSchema.Log.TARGET_HITUNGAN)?.toInt(),
-                    durasiDetik = doc.getLong(ResearchSchema.Log.DURASI_DETIK)?.toInt()
+                    durasiDetik = doc.getLong(ResearchSchema.Log.DURASI_DETIK)?.toInt(),
+                    keteranganWaktu = doc.getString(ResearchSchema.Log.KETERANGAN_WAKTU),
+                    alasanTertinggal = doc.getString(ResearchSchema.Log.ALASAN_TERTINGGAL),
+                    caraSholat = doc.getString(ResearchSchema.Log.CARA_SHOLAT),
+                    terkaitSholat = doc.getString(ResearchSchema.Log.TERKAIT_SHOLAT)
                 )
             }
             researchLogDao.insertIgnore(rows)
@@ -893,6 +1042,11 @@ class ResearchLogRepository @Inject constructor(
         // Opsional (rules: hasOnly, bukan hasAll): hanya dikirim bila benar, supaya dokumen
         // dari versi lama dan baris biasa tidak berubah bentuk.
         if (jadwalTidakTersedia == true) put(ResearchSchema.Log.JADWAL_TIDAK_TERSEDIA, true)
+        // Paket 1: sama, hanya bila terisi.
+        keteranganWaktu?.let { put(ResearchSchema.Log.KETERANGAN_WAKTU, it) }
+        alasanTertinggal?.let { put(ResearchSchema.Log.ALASAN_TERTINGGAL, it) }
+        caraSholat?.let { put(ResearchSchema.Log.CARA_SHOLAT, it) }
+        terkaitSholat?.let { put(ResearchSchema.Log.TERKAIT_SHOLAT, it) }
     }
 
     private fun ResearchLogEntity.toFirestoreWajib(uid: String): Map<String, Any?> = mapOf(

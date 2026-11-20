@@ -97,6 +97,13 @@ class StatisticViewModel @Inject constructor(
     private val _selectedPastDate = MutableStateFlow<String?>(null)
     val selectedPastDate: StateFlow<String?> = _selectedPastDate.asStateFlow()
 
+    /** Paket 1: sholat wajib hari lampau yang dicentang setelah waktunya habis ("Kapan kamu sholat ...?"). */
+    private val _pertanyaanTerlambat = MutableStateFlow<PastDayHabitItem?>(null)
+    val pertanyaanTerlambat: StateFlow<PastDayHabitItem?> = _pertanyaanTerlambat.asStateFlow()
+    /** Paket 1: sesudah memilih qadha: alasan. */
+    private val _pertanyaanAlasan = MutableStateFlow<PastDayHabitItem?>(null)
+    val pertanyaanAlasan: StateFlow<PastDayHabitItem?> = _pertanyaanAlasan.asStateFlow()
+
     private val _pastDayHabits = MutableStateFlow<List<PastDayHabitItem>>(emptyList())
     val pastDayHabits: StateFlow<List<PastDayHabitItem>> = _pastDayHabits.asStateFlow()
 
@@ -339,6 +346,42 @@ class StatisticViewModel @Inject constructor(
         }
     }
 
+    private suspend fun centangBawaan(
+        item: PastDayHabitItem, habitId: Int, dateKey: String, willComplete: Boolean, jawabanTerlambat: String?
+    ) {
+        val sumber = if (willComplete) {
+            com.islami.Aha.util.NotifikasiSesi.sumberUntuk(item.habitKey, dateKey)
+        } else {
+            com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
+        }
+        // cara_sholat tidak ditanyakan di daftar hari lampau: tetap null (tidak diketahui).
+        defaultHabitCompletion.setCompleted(habitId, willComplete, sumber, dateKey, jawabanTerlambat = jawabanTerlambat)
+        loadPastDayHabits(dateKey)
+        _muatUlang.update { it + 1 }
+    }
+
+    /** Paket 1: jawaban "Kapan kamu sholat ...?" di daftar hari lampau; qadha lanjut ke alasan. */
+    fun jawabSholatTerlambat(item: PastDayHabitItem, jawaban: String) {
+        val dateKey = _selectedPastDate.value ?: return
+        val habitId = item.habitKey.removePrefix("default_").toIntOrNull() ?: return
+        _pertanyaanTerlambat.value = null
+        if (jawaban == com.islami.Aha.data.research.ResearchSchema.KeteranganWaktu.QADHA) _pertanyaanAlasan.value = item
+        viewModelScope.launch { centangBawaan(item, habitId, dateKey, willComplete = true, jawabanTerlambat = jawaban) }
+    }
+
+    fun jawabAlasanTertinggal(item: PastDayHabitItem, alasan: String?) {
+        val dateKey = _selectedPastDate.value
+        _pertanyaanAlasan.value = null
+        val habitId = item.habitKey.removePrefix("default_").toIntOrNull() ?: return
+        if (alasan == null || dateKey == null) return
+        viewModelScope.launch { defaultHabitCompletion.setAlasanTertinggal(habitId, dateKey, alasan) }
+    }
+
+    fun tutupPertanyaanSholat() {
+        _pertanyaanTerlambat.value = null
+        _pertanyaanAlasan.value = null
+    }
+
     fun togglePastDayHabitCompletion(item: PastDayHabitItem) {
         val dateKey = _selectedPastDate.value ?: return
         viewModelScope.launch {
@@ -347,14 +390,13 @@ class StatisticViewModel @Inject constructor(
                 // Habit bawaan lewat jalur tunggal (sama dengan Beranda & notifikasi): slot tengah
                 // hari mengikuti Jumat/Dzuhur tanggal itu dan keduanya saling meniadakan.
                 val habitId = item.habitKey.removePrefix("default_").toIntOrNull() ?: return@launch
-                val sumber = if (willComplete) {
-                    com.islami.Aha.util.NotifikasiSesi.sumberUntuk(item.habitKey, dateKey)
-                } else {
-                    com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
+                if (willComplete && defaultHabitCompletion.posisiSholat(habitId, dateKey) ==
+                    com.islami.Aha.data.jadwal.JendelaSholat.Posisi.SUDAH_HABIS
+                ) {
+                    _pertanyaanTerlambat.value = item
+                    return@launch
                 }
-                defaultHabitCompletion.setCompleted(habitId, willComplete, sumber, dateKey)
-                loadPastDayHabits(dateKey)
-                _muatUlang.update { it + 1 }
+                centangBawaan(item, habitId, dateKey, willComplete, jawabanTerlambat = null)
                 return@launch
             }
             val record = com.islami.Aha.data.model.HabitCompletionRecord(

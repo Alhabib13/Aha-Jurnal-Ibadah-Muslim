@@ -37,6 +37,18 @@ data class DzikirHabitUi(
 /** Posisi terakhir Iqro/metode sejenis. */
 data class IqroProgressUi(val jilid: Int, val halaman: Int, val tanggal: String, val jam: String = "")
 
+/** Paket 1: pertanyaan yang sedang ditampilkan di Beranda untuk satu kartu sholat wajib. */
+sealed class PertanyaanSholat {
+    abstract val habit: Habit
+    /** Dicentang setelah waktunya habis: "Kapan kamu sholat ...?". */
+    data class Terlambat(override val habit: Habit) : PertanyaanSholat()
+    /** Sesudah Tertinggal atau sesudah memilih qadha: alasan. */
+    data class Alasan(override val habit: Habit) : PertanyaanSholat()
+}
+
+/** Paket 1: tombol "+ Dzikir setelah sholat" di kartu sholat wajib yang sudah dicentang. */
+data class DzikirSetelahUi(val dicatat: Boolean, val bisaDiubah: Boolean)
+
 internal const val BELUM_ADA = "Belum ada"
 internal const val MODE_CUTI_AKTIF = "Mode Cuti aktif"
 internal const val BELUM_DICATAT = "Belum dicatat"
@@ -117,8 +129,48 @@ data class HomeUiState(
     val tilawahPenanda: Map<String, com.islami.Aha.data.quran.AyatPosition?> = emptyMap(),
     /** Target harian bacaan_harian (halaman); null = tanpa target. */
     val tilawahTargetHalaman: Int? = null,
-    val showKhatamDialog: Boolean = false
+    val showKhatamDialog: Boolean = false,
+    // ---- Paket 1 ----
+    /** Jendela waktu sholat hari ini per nama_detail; kosong = jadwal tidak tersedia (tidak dikunci, A3.5). */
+    val jendelaSholat: Map<String, com.islami.Aha.data.jadwal.JendelaSholat.Rentang> = emptyMap(),
+    /** Rentang tombol dzikir setelah sholat per nama_detail. */
+    val jendelaDzikirSetelah: Map<String, com.islami.Aha.data.jadwal.JendelaSholat.Rentang> = emptyMap(),
+    /** Saat [jendelaSholat] terakhir dibandingkan (diperbarui tiap menit). */
+    val nowMs: Long = System.currentTimeMillis(),
+    /** Sholat wajib hari ini: nama_detail -> cara_sholat yang tersimpan. */
+    val caraSholatHariIni: Map<String, String> = emptyMap(),
+    /** terkait_sholat yang sudah punya catatan dzikir setelah sholat hari ini. */
+    val dzikirSetelahHariIni: Set<String> = emptySet(),
+    val pertanyaanSholat: PertanyaanSholat? = null
 ) {
+    /** nama_detail kartu sholat wajib (Jumat sudah diganti namanya di [filteredHabits]); null bila bukan. */
+    fun detailSholat(habit: Habit): String? =
+        com.islami.Aha.data.research.ResearchMapping.fromDefaultHabit(habit.name, habit.category)
+            ?.takeIf { it.jenisIbadah == com.islami.Aha.data.research.ResearchSchema.Jenis.SHOLAT_WAJIB }
+            ?.namaDetail
+
+    /** Posisi waktu sekarang terhadap waktu sholat kartu ini; null = jadwal tidak tersedia / bukan sholat wajib. */
+    fun posisiSholat(habit: Habit): com.islami.Aha.data.jadwal.JendelaSholat.Posisi? =
+        detailSholat(habit)?.let { jendelaSholat[it] }?.posisi(nowMs)
+
+    /** Kartu dikunci: waktunya belum masuk dan belum dicentang. */
+    fun terkunci(habit: Habit): Boolean =
+        !habit.isCompleted && posisiSholat(habit) == com.islami.Aha.data.jadwal.JendelaSholat.Posisi.BELUM_MASUK
+
+    fun caraSholat(habit: Habit): String? =
+        if (!habit.isCompleted) null else detailSholat(habit)?.let { caraSholatHariIni[it] }
+
+    /** null = tombol tidak ditampilkan (belum dicentang, atau waktunya lewat tanpa catatan). */
+    fun dzikirSetelah(habit: Habit): DzikirSetelahUi? {
+        if (!habit.isCompleted) return null
+        val detail = detailSholat(habit) ?: return null
+        val terkait = com.islami.Aha.data.jadwal.JendelaSholat.terkaitSholat(detail) ?: return null
+        val dicatat = terkait in dzikirSetelahHariIni
+        val terbuka = jendelaDzikirSetelah[detail]?.let { nowMs < it.akhirMs } ?: true
+        if (!terbuka && !dicatat) return null
+        return DzikirSetelahUi(dicatat = dicatat, bisaDiubah = terbuka)
+    }
+
     /** Judul bagian sesuai kategori yang dipilih. */
     val judulBagian: String
         get() = when (selectedMainCategory) {

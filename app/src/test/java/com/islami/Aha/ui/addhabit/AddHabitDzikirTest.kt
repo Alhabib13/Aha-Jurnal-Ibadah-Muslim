@@ -39,7 +39,9 @@ class AddHabitDzikirTest {
         val f = listOf("src/main/assets/dzikir_katalog.json", "app/src/main/assets/dzikir_katalog.json")
             .map(::File).first { it.exists() }
         repo = mockk(relaxed = true)
-        every { repo.katalog } returns DzikirKatalog.parse(f.readText(Charsets.UTF_8))
+        val katalog = DzikirKatalog.parse(f.readText(Charsets.UTF_8))
+        every { repo.katalog } returns katalog
+        every { repo.katalogPilihan } returns katalog.filter { it.slug != ResearchSchema.Detail.DZIKIR_BADA_SHOLAT }
         coEvery { repo.getAll() } returns emptyList()
         coEvery { repo.addAll(any(), any()) } returns null
         vm = AddHabitViewModel(mockk<Context>(relaxed = true), mockk<SunnahHabitSharedViewModel>(relaxed = true), repo)
@@ -49,12 +51,13 @@ class AddHabitDzikirTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun `kategori dzikir memuat 9 entri, target kosong secara bawaan`() = runTest(dispatcher) {
+    fun `kategori dzikir memuat 8 entri (tanpa dzikir setelah sholat), target kosong secara bawaan`() = runTest(dispatcher) {
         vm.selectDzikirCategory()
         advanceUntilIdle()
         val s = vm.uiState.value
         assertTrue(s.isDzikir)
-        assertEquals(9, s.dzikirKatalog.size)
+        assertEquals(8, s.dzikirKatalog.size)
+        assertFalse(s.dzikirKatalog.any { it.slug == ResearchSchema.Detail.DZIKIR_BADA_SHOLAT })
         vm.toggleDzikirEntry(ResearchSchema.Detail.ISTIGHFAR)
         with(vm.uiState.value.dzikirPilihan.single()) {
             assertEquals("", targetText)
@@ -75,7 +78,7 @@ class AddHabitDzikirTest {
     fun `beberapa dzikir sekaligus termasuk dua dzikir_lainnya`() = runTest(dispatcher) {
         vm.selectDzikirCategory()
         advanceUntilIdle()
-        vm.toggleDzikirEntry(ResearchSchema.Detail.DZIKIR_BADA_SHOLAT)
+        vm.toggleDzikirEntry(ResearchSchema.Detail.DZIKIR_PETANG)
         vm.toggleDzikirEntry(ResearchSchema.Detail.DZIKIR_LAINNYA)
         vm.addDzikirLainnya()
         val keys = vm.uiState.value.dzikirPilihan.filter { it.slug == ResearchSchema.Detail.DZIKIR_LAINNYA }.map { it.key }
@@ -90,7 +93,7 @@ class AddHabitDzikirTest {
         coVerify { repo.addAll(capture(drafts), any()) }
         assertEquals(
             listOf(
-                DzikirHabitDraft(ResearchSchema.Detail.DZIKIR_BADA_SHOLAT),
+                DzikirHabitDraft(ResearchSchema.Detail.DZIKIR_PETANG),
                 DzikirHabitDraft(ResearchSchema.Detail.DZIKIR_LAINNYA, namaDetailAsli = "Ratib"),
                 DzikirHabitDraft(ResearchSchema.Detail.DZIKIR_LAINNYA, namaDetailAsli = "Hizib", targetHitungan = 33)
             ),

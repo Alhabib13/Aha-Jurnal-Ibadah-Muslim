@@ -62,7 +62,8 @@ class OnboardingViewModel @Inject constructor(
                     )
                 }
                 val slugAda = dzikirHabitRepository.getAll().map { it.slug }.toSet()
-                val katalog = dzikirHabitRepository.katalog.map { it.slug }.toSet()
+                // Dzikir setelah sholat tetap tercatat di pilihan_awal, tapi tidak dibuatkan habit (Paket 1).
+                val katalog = dzikirHabitRepository.katalogPilihan.map { it.slug }.toSet()
                 val drafts = opsi.filter { it.kelompok == KelompokPilihan.DZIKIR }
                     .map { it.kode }
                     .filter { it in katalog && it !in slugAda }

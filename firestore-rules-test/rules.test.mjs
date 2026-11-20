@@ -704,6 +704,57 @@ describe("logs: status tiga nilai", () => {
     await assertFails(tulisLog({ status: "tidak", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti" }));
   });
 
+  test("Paket 1 keterangan_waktu: opsional, hanya sholat wajib dikerjakan", async () => {
+    for (const k of ["tepat_waktu", "dicatat_terlambat", "qadha"]) {
+      await assertSucceeds(tulisLog({ keterangan_waktu: k }));
+    }
+    await assertSucceeds(tulisLog({})); // tanpa field (versi lama / notifikasi setelah waktunya habis)
+    await assertFails(tulisLog({ keterangan_waktu: "terlambat" }));
+    await assertFails(tulisLog({ keterangan_waktu: null }));
+    await assertFails(tulisLog({ status: "tidak", keterangan_waktu: "qadha" }));
+    await assertFails(tulisLog({ ...DZ, keterangan_waktu: "tepat_waktu" }));
+  });
+
+  test("Paket 1 alasan_tertinggal: Tertinggal atau qadha saja", async () => {
+    await assertSucceeds(tulisLog({ status: "tidak", alasan_tertinggal: "ketiduran" }));
+    await assertSucceeds(tulisLog({ keterangan_waktu: "qadha", alasan_tertinggal: "sibuk_bekerja_kuliah" }));
+    for (const a of ["sakit", "perjalanan", "lainnya"]) {
+      await assertSucceeds(tulisLog({ status: "tidak", alasan_tertinggal: a }));
+    }
+    await assertFails(tulisLog({ alasan_tertinggal: "ketiduran" })); // dikerjakan tanpa qadha
+    await assertFails(tulisLog({ keterangan_waktu: "dicatat_terlambat", alasan_tertinggal: "ketiduran" }));
+    await assertFails(tulisLog({ status: "tidak", alasan_tertinggal: "malas" }));
+    await assertFails(tulisLog({ status: "udzur", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti",
+      alasan_tertinggal: "sakit" }));
+    await assertFails(tulisLog({ jenis_ibadah: "puasa", nama_detail: "senin_kamis", nama_detail_asli: null,
+      status: "tidak", alasan_tertinggal: "sakit" }));
+  });
+
+  test("Paket 1 cara_sholat: sholat wajib dikerjakan; Jumat selalu berjamaah_masjid", async () => {
+    for (const c of ["sendiri", "berjamaah_rumah", "berjamaah_masjid"]) {
+      await assertSucceeds(tulisLog({ cara_sholat: c }));
+    }
+    await assertFails(tulisLog({ cara_sholat: "berjamaah" }));
+    await assertFails(tulisLog({ status: "tidak", cara_sholat: "sendiri" }));
+    await assertFails(tulisLog({ ...DZ, cara_sholat: "sendiri" }));
+    // TGL = Jumat.
+    const jumat = { nama_detail: "jumat", nama_detail_asli: "Sholat Jumat" };
+    await assertSucceeds(tulisLog({ ...jumat, cara_sholat: "berjamaah_masjid" }));
+    await env.clearFirestore();
+    await assertFails(tulisLog({ ...jumat, cara_sholat: "sendiri" }));
+  });
+
+  test("Paket 1 terkait_sholat: hanya dzikir_bada_sholat dikerjakan, lima waktu", async () => {
+    const bada = { ...DZ, nama_detail: "dzikir_bada_sholat", waktu_dzikir: "bada_sholat" };
+    for (const t of ["subuh", "dzuhur", "ashar", "maghrib", "isya"]) {
+      await assertSucceeds(tulisLog({ ...bada, terkait_sholat: t }, { id: logId(bada, ALICE, "setelah-" + t) }));
+    }
+    await assertSucceeds(tulisLog(bada)); // dari menu dzikir versi lama: tanpa terkait_sholat
+    await assertFails(tulisLog({ ...bada, terkait_sholat: "jumat" }));
+    await assertFails(tulisLog({ ...DZ, terkait_sholat: "subuh" }));
+    await assertFails(tulisLog({ terkait_sholat: "subuh" }));
+  });
+
   test("jadwal_tidak_tersedia (A3): opsional, hanya true, sholat wajib/dzikir dikerjakan tanpa selisih", async () => {
     await assertSucceeds(tulisLog({ jadwal_tidak_tersedia: true }));
     await assertSucceeds(tulisLog({ ...DZ, nama_detail: "dzikir_pagi", waktu_dzikir: "pagi", jadwal_tidak_tersedia: true }));

@@ -53,6 +53,7 @@ class DzikirHabitRepository @Inject constructor(
             katalog: List<DzikirKatalogEntry>,
             existing: List<DzikirHabitEntity>
         ): String? {
+            if (draft.slug == ResearchSchema.Detail.DZIKIR_BADA_SHOLAT) return PESAN_DZIKIR_SETELAH_SHOLAT
             val entry = katalog.firstOrNull { it.slug == draft.slug } ?: return "Dzikir tidak dikenal."
             if (draft.modePencatatan !in entry.modeTersedia) {
                 return "Mode layar belum tersedia karena bacaannya belum ada."
@@ -73,6 +74,13 @@ class DzikirHabitRepository @Inject constructor(
             return null
         }
 
+        /**
+         * Paket 1: dzikir setelah sholat tidak lagi menjadi item menu dzikir; dicatat lewat tombol
+         * "+ Dzikir setelah sholat" di kartu sholat fardhu (terkait_sholat = waktunya).
+         */
+        const val PESAN_DZIKIR_SETELAH_SHOLAT =
+            "Dzikir setelah sholat kini dicatat langsung di kartu sholat fardhu."
+
         fun toFirestore(h: DzikirHabitEntity): Map<String, Any> = buildMap {
             put(F_SLUG, h.slug)
             h.namaDetailAsli?.let { put(F_NAMA_DETAIL_ASLI, it) }
@@ -86,6 +94,10 @@ class DzikirHabitRepository @Inject constructor(
     private val auth: FirebaseAuth? by lazy { runCatching { FirebaseAuth.getInstance() }.getOrNull() }
     private val firestore: FirebaseFirestore? by lazy { runCatching { FirebaseFirestore.getInstance() }.getOrNull() }
     val katalog: List<DzikirKatalogEntry> by lazy { DzikirKatalog.load(context) }
+
+    /** Entri yang bisa dipilih sebagai habit dzikir (tanpa dzikir_bada_sholat, lihat Paket 1). */
+    val katalogPilihan: List<DzikirKatalogEntry>
+        get() = katalog.filter { it.slug != ResearchSchema.Detail.DZIKIR_BADA_SHOLAT }
 
     private fun currentUid(): String? = auth?.currentUser?.uid
 
@@ -134,17 +146,34 @@ class DzikirHabitRepository @Inject constructor(
         }
     }
 
+    /**
+     * Paket 1: habit dzikir_bada_sholat lama dilebur ke tombol di kartu sholat fardhu. Habit (konfigurasi)
+     * dihapus di HP dan di cloud; RIWAYAT log-nya tidak disentuh (tetap di research_logs / logs dan
+     * tetap terbaca di statistik). Aman dipanggil berulang. @return jumlah habit yang dihapus.
+     */
+    suspend fun leburDzikirSetelahSholat(): Int {
+        val lama = dao.getAll().filter { it.slug == ResearchSchema.Detail.DZIKIR_BADA_SHOLAT }
+        lama.forEach { remove(it.id) }
+        return lama.size
+    }
+
     /** Saat login: habit tamu diadopsi & didorong ke cloud; habit dari cloud yang belum ada diambil. */
     suspend fun syncOnLogin() {
         val uid = currentUid() ?: return
         val col = firestore?.collection(ResearchSchema.COLLECTION_USERS)?.document(uid)?.collection(SUBCOLLECTION) ?: return
         dao.adoptGuestRows(uid)
+        leburDzikirSetelahSholat()
         dao.getAll().forEach { push(it) }
         runCatching {
             val docs = withTimeoutOrNull(TIMEOUT_MS) { col.get().await() }?.documents ?: return
             val slugSah = ResearchSchema.DETAIL_PER_JENIS.getValue(ResearchSchema.Jenis.DZIKIR)
             val rows = docs.mapNotNull { doc ->
                 val slug = doc.getString(F_SLUG)?.takeIf { it in slugSah } ?: return@mapNotNull null
+                // Habit dzikir setelah sholat dari versi lama: tidak diambil lagi (Paket 1).
+                if (slug == ResearchSchema.Detail.DZIKIR_BADA_SHOLAT) {
+                    runCatching { doc.reference.delete() }
+                    return@mapNotNull null
+                }
                 val mode = doc.getString(F_MODE)?.takeIf { it in ResearchSchema.MODE_PENCATATAN } ?: return@mapNotNull null
                 val waktu = doc.getString(F_WAKTU)?.takeIf { it in ResearchSchema.WAKTU_DZIKIR } ?: return@mapNotNull null
                 DzikirHabitEntity(

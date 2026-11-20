@@ -114,7 +114,49 @@ object ResearchSchema {
          * hanya ada bila true (rules: boleh ada, tidak wajib).
          */
         const val JADWAL_TIDAK_TERSEDIA = "jadwal_tidak_tersedia"
+
+        // ---- Paket 1 (opsional; hanya dikirim bila terisi, versi lama tidak mengirimnya) ----
+        /** Sholat wajib dikerjakan: tepat_waktu / dicatat_terlambat / qadha. Lihat [KeteranganWaktu]. */
+        const val KETERANGAN_WAKTU = "keterangan_waktu"
+        /** Sholat wajib "tidak" (Tertinggal) atau dikerjakan secara qadha. Lihat [AlasanTertinggal]. */
+        const val ALASAN_TERTINGGAL = "alasan_tertinggal"
+        /** Sholat wajib dikerjakan: sendiri / berjamaah_rumah / berjamaah_masjid. Lihat [CaraSholat]. */
+        const val CARA_SHOLAT = "cara_sholat"
+        /** Dzikir dzikir_bada_sholat dari kartu sholat: waktu sholat yang diikutinya. */
+        const val TERKAIT_SHOLAT = "terkait_sholat"
     }
+
+    object KeteranganWaktu {
+        /** Dicentang di dalam waktunya. */
+        const val TEPAT_WAKTU = "tepat_waktu"
+        /** Dicentang setelah waktunya habis; pengguna: "tepat waktu, baru sempat mencatat". */
+        const val DICATAT_TERLAMBAT = "dicatat_terlambat"
+        /** Dicentang setelah waktunya habis; pengguna: "setelah waktunya habis (qadha)". */
+        const val QADHA = "qadha"
+    }
+
+    object AlasanTertinggal {
+        const val KETIDURAN = "ketiduran"
+        const val SIBUK_BEKERJA_KULIAH = "sibuk_bekerja_kuliah"
+        const val SAKIT = "sakit"
+        const val PERJALANAN = "perjalanan"
+        const val LAINNYA = "lainnya"
+    }
+
+    object CaraSholat {
+        const val SENDIRI = "sendiri"
+        const val BERJAMAAH_RUMAH = "berjamaah_rumah"
+        const val BERJAMAAH_MASJID = "berjamaah_masjid"
+    }
+
+    val KETERANGAN_WAKTU = listOf(KeteranganWaktu.TEPAT_WAKTU, KeteranganWaktu.DICATAT_TERLAMBAT, KeteranganWaktu.QADHA)
+    val ALASAN_TERTINGGAL = listOf(
+        AlasanTertinggal.KETIDURAN, AlasanTertinggal.SIBUK_BEKERJA_KULIAH, AlasanTertinggal.SAKIT,
+        AlasanTertinggal.PERJALANAN, AlasanTertinggal.LAINNYA
+    )
+    val CARA_SHOLAT = listOf(CaraSholat.SENDIRI, CaraSholat.BERJAMAAH_RUMAH, CaraSholat.BERJAMAAH_MASJID)
+    /** Nilai terkait_sholat (Kamus): lima waktu; Sholat Jumat dicatat "dzuhur". */
+    val TERKAIT_SHOLAT = listOf(Detail.SUBUH, Detail.DZUHUR, Detail.ASHAR, Detail.MAGHRIB, Detail.ISYA)
 
     object Jenis {
         const val SHOLAT_WAJIB = "sholat_wajib"

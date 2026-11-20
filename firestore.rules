@@ -313,6 +313,36 @@ service cloud.firestore {
             && data.selisih_menit_dari_adzan == null);
   }
 
+  // Paket 1 (opsional; hanya dikirim bila terisi, versi lama tidak mengirimnya). Sama dengan
+  // ResearchSchema.KETERANGAN_WAKTU / ALASAN_TERTINGGAL / CARA_SHOLAT / TERKAIT_SHOLAT.
+  // - keterangan_waktu: sholat wajib dikerjakan; tepat_waktu (dicentang di dalam waktunya),
+  //   dicatat_terlambat / qadha (jawaban pengguna bila dicentang setelah waktunya habis).
+  // - alasan_tertinggal: sholat wajib "tidak" (Tertinggal) atau dikerjakan dengan keterangan qadha.
+  // - cara_sholat: sholat wajib dikerjakan; Sholat Jumat selalu berjamaah_masjid.
+  // - terkait_sholat: dzikir_bada_sholat dari tombol di kartu sholat (Jumat dicatat dzuhur).
+  function logFieldsPaket1() {
+    return ["keterangan_waktu", "alasan_tertinggal", "cara_sholat", "terkait_sholat"];
+  }
+
+  function validPaket1(data) {
+    return (!("keterangan_waktu" in data)
+            || (data.keterangan_waktu in ["tepat_waktu", "dicatat_terlambat", "qadha"]
+                && data.jenis_ibadah == "sholat_wajib" && data.status == "dikerjakan"))
+        && (!("alasan_tertinggal" in data)
+            || (data.alasan_tertinggal in ["ketiduran", "sibuk_bekerja_kuliah", "sakit", "perjalanan", "lainnya"]
+                && data.jenis_ibadah == "sholat_wajib"
+                && (data.status == "tidak"
+                    || (data.status == "dikerjakan" && data.get("keterangan_waktu", null) == "qadha"))))
+        && (!("cara_sholat" in data)
+            || (data.cara_sholat in ["sendiri", "berjamaah_rumah", "berjamaah_masjid"]
+                && data.jenis_ibadah == "sholat_wajib" && data.status == "dikerjakan"
+                && (data.nama_detail != "jumat" || data.cara_sholat == "berjamaah_masjid")))
+        && (!("terkait_sholat" in data)
+            || (data.terkait_sholat in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]
+                && data.jenis_ibadah == "dzikir" && data.nama_detail == "dzikir_bada_sholat"
+                && data.status == "dikerjakan"));
+  }
+
   // tilawah: jumlah = halaman tersentuh (dihitung aplikasi), jumlah_ayat = ukuran halus,
   //          juz = juz awal sesi. iqro: jilid 1-10 (Iqro, Qiroati, Tilawati, UMMI,
   //          An-Nahdliyah) + halaman. Jenis lain: keempatnya null.
@@ -416,7 +446,7 @@ service cloud.firestore {
   }
 
   function validLog(data, logId) {
-    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia"]))
+    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia"]).concat(logFieldsPaket1()))
         && data.keys().hasAll(logFields())
         && data.user_id == request.auth.uid
         && data.tanggal is string
@@ -436,6 +466,7 @@ service cloud.firestore {
         && validOffset(data)
         && validSelisih(data)
         && validJadwalTidakTersedia(data)
+        && validPaket1(data)
         && (data.jenis_ibadah == "dzikir" || dzikirFieldsKosong(data));
   }
 

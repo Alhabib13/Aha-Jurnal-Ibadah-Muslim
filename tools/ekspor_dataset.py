@@ -76,6 +76,11 @@ KOLOM_LOG = [
     "jumlah", "jilid", "jam_pencatatan", "sumber_pencatatan", "jumlah_ayat", "juz",
     "offset_waktu", "selisih_menit_dari_adzan", "mode_pencatatan", "waktu_dzikir",
     "target_hitungan", "durasi_detik",
+    # Paket 1 (opsional di Firestore; kosong untuk data lama). Satu baris per kolom agar mudah dihapus.
+    "keterangan_waktu",
+    "alasan_tertinggal",
+    "cara_sholat",
+    "terkait_sholat",
 ]
 
 ALASAN_DIKECUALIKAN = "dikecualikan (akun uji/peneliti)"

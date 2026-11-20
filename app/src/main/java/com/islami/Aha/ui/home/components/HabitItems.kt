@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.*
@@ -105,7 +106,15 @@ fun HomeHabitItem(
     onBatalTertinggal: () -> Unit = {},
     /** Hari Jumat (laki-laki): true = kartu Jumat (bisa diganti Dzuhur), false = kartu Dzuhur pengganti. */
     opsiJumat: Boolean? = null,
-    onGantiTengahHari: (keDzuhur: Boolean) -> Unit = {}
+    onGantiTengahHari: (keDzuhur: Boolean) -> Unit = {},
+    /** Paket 1: waktu sholat belum masuk; lingkaran terkunci dan ketukan hanya memberi tahu. */
+    terkunci: Boolean = false,
+    /** Paket 1: cara sholat tersimpan (kartu sudah dicentang); null + [onCaraSholat] null = tidak ditampilkan. */
+    caraSholat: String? = null,
+    onCaraSholat: ((String) -> Unit)? = null,
+    /** Paket 1: tombol dzikir setelah sholat; null = tidak ditampilkan. */
+    dzikirSetelah: com.islami.Aha.ui.home.DzikirSetelahUi? = null,
+    onDzikirSetelah: (Boolean) -> Unit = {}
 ) {
     val completionStateDescription = if (habit.isCompleted) {
         stringResource(R.string.home_completed_cd)
@@ -133,7 +142,11 @@ fun HomeHabitItem(
             .background(MaterialTheme.colorScheme.surface)
             .then(if (isCurrentPrayer) Modifier.border(1.dp, emas.copy(alpha = 0.7f), shape) else Modifier)
             .toggleable(value = habit.isCompleted, role = Role.Checkbox) {
-                if (tertinggal) peringatkanTertinggal(context) else onCheckedChange(!habit.isCompleted)
+                when {
+                    terkunci -> peringatkanBelumMasuk(context, habit)
+                    tertinggal -> peringatkanTertinggal(context)
+                    else -> onCheckedChange(!habit.isCompleted)
+                }
             }
             .semantics { stateDescription = completionStateDescription }
             .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
@@ -147,11 +160,19 @@ fun HomeHabitItem(
                     when {
                         habit.isCompleted -> Modifier.background(hijau)
                         tertinggal -> Modifier.background(MerahTertinggal)
+                        terkunci -> Modifier.border(2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
                         else -> Modifier.border(2.dp, if (isCurrentPrayer) emas else MaterialTheme.colorScheme.outline, CircleShape)
                     }
                 )
         ) {
-            IsiLingkaran(selesai = habit.isCompleted, tertinggal = tertinggal, ukuran = 18.dp)
+            if (terkunci) {
+                Icon(
+                    Icons.Default.Lock, contentDescription = "Belum masuk waktu",
+                    tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp)
+                )
+            } else {
+                IsiLingkaran(selesai = habit.isCompleted, tertinggal = tertinggal, ukuran = 18.dp)
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -189,6 +210,12 @@ fun HomeHabitItem(
                 opsiJumat = opsiJumat,
                 onGantiTengahHari = onGantiTengahHari
             )
+            if (habit.isCompleted && onCaraSholat != null) {
+                PilihCaraSholat(cara = caraSholat, onPilih = onCaraSholat)
+            }
+            if (dzikirSetelah != null) {
+                TombolDzikirSetelah(dzikirSetelah.dicatat, dzikirSetelah.bisaDiubah, onDzikirSetelah)
+            }
         }
         IconButton(onClick = onToggleReminder) {
             Icon(
@@ -276,6 +303,13 @@ internal const val PESAN_MASIH_TERTINGGAL =
 
 internal fun peringatkanTertinggal(context: android.content.Context) {
     android.widget.Toast.makeText(context, PESAN_MASIH_TERTINGGAL, android.widget.Toast.LENGTH_SHORT).show()
+}
+
+/** Paket 1: kartu sholat wajib dikunci sampai waktunya masuk. */
+internal fun peringatkanBelumMasuk(context: android.content.Context, habit: Habit) {
+    val nama = habit.name.removePrefix("Sholat ").ifBlank { habit.name }
+    val jam = habit.time.takeIf { it.isNotBlank() }?.let { " (${it.replace(":", ".")})" }.orEmpty()
+    android.widget.Toast.makeText(context, "Waktu $nama belum masuk$jam", android.widget.Toast.LENGTH_SHORT).show()
 }
 
 /** Merah penanda "Tertinggal": lingkaran kartu dan tombol yang sedang aktif. */

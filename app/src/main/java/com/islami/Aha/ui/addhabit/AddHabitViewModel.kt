@@ -224,7 +224,7 @@ class AddHabitViewModel @Inject constructor(
     fun selectDzikirCategory() {
         _uiState.update { it.copy(isDzikir = true, dzikirError = null) }
         viewModelScope.launch {
-            val katalog = dzikirHabitRepository.katalog
+            val katalog = dzikirHabitRepository.katalogPilihan
             val sudahAda = dzikirHabitRepository.getAll()
                 .filter { it.slug != ResearchSchema.Detail.DZIKIR_LAINNYA }
                 .map { it.slug }.toSet()

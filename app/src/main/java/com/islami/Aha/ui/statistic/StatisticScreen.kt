@@ -90,6 +90,8 @@ fun StatisticScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val selectedPastDate by viewModel.selectedPastDate.collectAsStateWithLifecycle()
     val pastDayHabits by viewModel.pastDayHabits.collectAsStateWithLifecycle()
+    val pertanyaanTerlambat by viewModel.pertanyaanTerlambat.collectAsStateWithLifecycle()
+    val pertanyaanAlasan by viewModel.pertanyaanAlasan.collectAsStateWithLifecycle()
 
     StatisticScreenContent(
         uiState = uiState,
@@ -116,6 +118,21 @@ fun StatisticScreen(
                 onDismiss = viewModel::dismissPastDayPopup
             )
         }
+    }
+
+    // Paket 1: pertanyaan yang sama dengan kartu Beranda.
+    pertanyaanTerlambat?.let { item ->
+        com.islami.Aha.ui.home.components.DialogKapanSholat(
+            namaSholat = item.name.removePrefix("Sholat "),
+            onJawab = { viewModel.jawabSholatTerlambat(item, it) },
+            onBatal = viewModel::tutupPertanyaanSholat
+        )
+    }
+    pertanyaanAlasan?.let { item ->
+        com.islami.Aha.ui.home.components.DialogAlasanTertinggal(
+            namaSholat = item.name.removePrefix("Sholat "),
+            onJawab = { viewModel.jawabAlasanTertinggal(item, it) }
+        )
     }
 }
 

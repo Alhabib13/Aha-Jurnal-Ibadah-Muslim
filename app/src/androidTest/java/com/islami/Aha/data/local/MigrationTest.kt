@@ -40,7 +40,8 @@ class MigrationTest {
         AppDatabase.MIGRATION_13_14,
         AppDatabase.MIGRATION_14_15,
         AppDatabase.MIGRATION_15_16,
-        AppDatabase.MIGRATION_16_17
+        AppDatabase.MIGRATION_16_17,
+        AppDatabase.MIGRATION_17_18
     )
 
     @get:Rule
@@ -320,6 +321,44 @@ class MigrationTest {
             assertTrue(rows.all { it.jadwalTidakTersedia == null })
             assertEquals(40, rows.single { it.status == "dikerjakan" }.selisihMenitDariAdzan)
             assertEquals(null, rows.single { it.status == "udzur" }.sumberPencatatan)
+        }
+    }
+
+    // ---------- 17 -> 18: empat kolom Paket 1, baris lama utuh dengan NULL ----------
+
+    @Test
+    fun migrate17To18_addsPaket1Columns_rowsUntouched() {
+        val name = "migration-17-18"
+        val tables = tablesV13 + ("research_logs" to "slotKey")
+        helper.createDatabase(name, 17).apply {
+            seedHabits(this); seedUserHabits(this, withSyncColumns = true); seedCompletions(this, withIsSynced = true)
+            seedContent(this)
+            insert(this, "research_logs", "slotKey" to "${day(1)}_sholat_wajib_isya",
+                "tanggal" to day(1), "jenisIbadah" to "sholat_wajib", "namaDetail" to "isya", "namaDetailAsli" to null,
+                "status" to "dikerjakan", "jumlah" to null, "jilid" to null, "jamPencatatan" to 1_791_600_000_000L,
+                "sumberPencatatan" to "buka_aplikasi", "ownerUid" to null, "isSynced" to 1L, "updatedAt" to 6L,
+                "jumlahAyat" to null, "juz" to null, "offsetWaktu" to "+07:00", "selisihMenitDariAdzan" to 40L,
+                "modePencatatan" to null, "waktuDzikir" to null, "targetHitungan" to null, "durasiDetik" to null,
+                "jadwalTidakTersedia" to null)
+            close()
+        }
+        val before = helper.runMigrationsAndValidate(name, 17, false).use { db ->
+            tables.associate { (t, pk) -> t to dumpTable(db, t, pk) }
+        }
+        val after = helper.runMigrationsAndValidate(name, 18, true, AppDatabase.MIGRATION_17_18).use { db ->
+            assertEquals(0L, scalar(db, "SELECT COUNT(*) FROM research_logs WHERE keteranganWaktu IS NOT NULL " +
+                "OR alasanTertinggal IS NOT NULL OR caraSholat IS NOT NULL OR terkaitSholat IS NOT NULL"))
+            tables.filter { it.first != "research_logs" }.associate { (t, pk) -> t to dumpTable(db, t, pk) }
+        }
+        tables.filter { it.first != "research_logs" }.forEach { (t, _) ->
+            assertEquals("isi tabel $t berubah", before.getValue(t), after.getValue(t))
+        }
+        withRoom(name) { room ->
+            val row = runBlocking { room.researchLogDao().getAll() }.single()
+            assertEquals(40, row.selisihMenitDariAdzan)
+            assertTrue(row.isSynced) // baris lama tidak diunggah ulang
+            assertEquals(null, row.keteranganWaktu)
+            assertEquals(null, row.caraSholat)
         }
     }
 
