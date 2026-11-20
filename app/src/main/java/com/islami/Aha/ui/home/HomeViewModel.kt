@@ -177,20 +177,16 @@ class HomeViewModel @Inject constructor(
             ) { _, _, _ -> }.collect { hitungLengkapiProfil() }
         }
 
-        // Mode Cuti -> baris "udzur" (Tahap 5): disamakan setiap tanggal haid atau jenis kelamin
-        // berubah, termasuk saat aplikasi dibuka (tanggal haid diperpanjang otomatis per hari).
+        // Mode Cuti per jam (Paket 2) -> baris "udzur" per waktu sholat: disamakan setiap status Mode Cuti,
+        // tanggal haid, atau jenis kelamin berubah (termasuk saat aplikasi dibuka), lalu tiap menit selama
+        // Mode Cuti aktif (lihat updateCurrentTimeAndPrayerInfo).
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
                 UserPreferencesManager.haidhDates,
-                UserPreferencesManager.gender
-            ) { tanggal, gender -> tanggal to (gender == GenderProfile.FEMALE) }
-                .collect { (tanggal, perempuan) ->
-                    runCatching {
-                        if (researchLogRepository.sinkronUdzur(tanggal, perempuan) > 0) {
-                            researchLogRepository.scheduleUpload()
-                        }
-                    }.onFailure { runCatching { com.islami.Aha.util.logCrashlyticsSafe(it) } }
-                }
+                UserPreferencesManager.gender,
+                UserPreferencesManager.isHaidhMode
+            ) { _, _, _ -> }
+                .collect { jalankanSinkronModeCuti() }
         }
 
         // showGenderPrompt logic removed as requested
@@ -635,6 +631,7 @@ class HomeViewModel @Inject constructor(
 
     private fun updateCurrentTimeAndPrayerInfo() {
         runCatching { muatJendelaSholat() }.onFailure { runCatching { com.islami.Aha.util.logCrashlyticsSafe(it) } }
+        if (perluSinkronModeCutiTiapMenit(System.currentTimeMillis())) viewModelScope.launch { jalankanSinkronModeCuti() }
         val now = Calendar.getInstance()
         val prayerInfo = calculateNextPrayerInfo(now, _uiState.value.allHabits)
         val berikutnya = sholatBerikutnya(now, _uiState.value.allHabits)
@@ -1240,9 +1237,168 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    // ---------- Mode Cuti per jam (Paket 2) ----------
+
+    private val modeCutiMutex = kotlinx.coroutines.sync.Mutex()
+    private var antreanTanyaHaid: List<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu> = emptyList()
+
+    private suspend fun jalankanSinkronModeCuti() {
+        if (!modeCutiMutex.tryLock()) return
+        try {
+            runCatching {
+                researchLogRepository.selaraskanPeriodeCuti(
+                    UserPreferencesManager.isHaidhMode.value, UserPreferencesManager.getHaidhDates()
+                )
+                val hasil = researchLogRepository.sinkronModeCuti(UserPreferencesManager.gender.value == GenderProfile.FEMALE)
+                if (hasil.berubah > 0) researchLogRepository.scheduleUpload()
+                antreanTanyaHaid = hasil.tanyaHaid
+                tampilkanPertanyaanCutiBerikutnya()
+            }.onFailure { runCatching { com.islami.Aha.util.logCrashlyticsSafe(it) } }
+        } finally {
+            modeCutiMutex.unlock()
+        }
+    }
+
+    /** Mode Cuti aktif, atau baru selesai (< 1 hari): waktu sholat baru bisa masuk ke masa haid. */
+    private fun perluSinkronModeCutiTiapMenit(nowMs: Long): Boolean =
+        UserPreferencesManager.isHaidhMode.value ||
+            researchLogRepository.periodeCuti.periode().any { (it.selesaiMs ?: nowMs) > nowMs - 26 * 60 * 60 * 1000L }
+
+    private fun tampilkanPertanyaanCutiBerikutnya() {
+        if (_uiState.value.pertanyaanCuti != null || _uiState.value.dialogModeCuti != null) return
+        val slot = antreanTanyaHaid.firstOrNull() ?: return
+        val mulai = researchLogRepository.periodeCuti.periode()
+            .firstOrNull { it.mulaiMs > slot.mulaiMs && it.mulaiMs < slot.akhirMs }?.mulaiMs ?: return
+        _uiState.update { it.copy(pertanyaanCuti = PertanyaanCuti.SudahSempat(slot, mulai)) }
+    }
+
+    private fun lanjutPertanyaanCuti(selesai: com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu?) {
+        antreanTanyaHaid = antreanTanyaHaid.filter { it != selesai }
+        _uiState.update { it.copy(pertanyaanCuti = null) }
+        tampilkanPertanyaanCutiBerikutnya()
+    }
+
+    /** Tombol Mode Cuti: menyalakan menanyakan jam mulai, mematikan menanyakan jam suci. */
     fun toggleHaidhMode(enabled: Boolean) {
+        val now = System.currentTimeMillis()
+        val periode = researchLogRepository.periodeCuti
+        if (enabled) {
+            val palingAwal = periode.periode().mapNotNull { it.selesaiMs }.maxOrNull() ?: 0L
+            _uiState.update { it.copy(dialogModeCuti = DialogModeCuti.Mulai(palingAwal)) }
+        } else {
+            val aktif = periode.aktif()
+            if (aktif == null) {
+                terapkanModeCuti(false, hapusHariIni = false)
+                return
+            }
+            _uiState.update {
+                it.copy(dialogModeCuti = DialogModeCuti.Selesai(aktif.mulaiMs, bisaDibatalkan = now - aktif.mulaiMs < 60 * 60 * 1000L))
+            }
+        }
+    }
+
+    fun tutupDialogModeCuti() {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        tampilkanPertanyaanCutiBerikutnya()
+    }
+
+    fun mulaiModeCuti(mulaiMs: Long) {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        val p = researchLogRepository.periodeCuti.mulai(mulaiMs)
+        if (p == null) {
+            showSnackbar("Jam mulai tidak bisa dipakai (tumpang tindih dengan periode sebelumnya)")
+            return
+        }
+        terapkanModeCuti(true)
+        // Tanggal yang tersentuh sejak jam mulai (mis. mulai kemarin malam) ikut menjadi tanggal haid.
+        val zona = java.time.ZoneId.systemDefault()
+        val dari = java.time.Instant.ofEpochMilli(mulaiMs).atZone(zona).toLocalDate()
+        UserPreferencesManager.setHaidhDates(
+            generateSequence(dari) { it.plusDays(1) }.takeWhile { !it.isAfter(DateUtils.hariIni()) }.map { it.toString() }.toList()
+        )
+    }
+
+    fun selesaiModeCuti(suciMs: Long) {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        val p = researchLogRepository.periodeCuti.selesai(suciMs)
+        if (p == null) {
+            showSnackbar("Jam suci harus setelah jam mulai halangan")
+            return
+        }
+        terapkanModeCuti(false, hapusHariIni = false)
         viewModelScope.launch {
-            UserPreferencesManager.setHaidhMode(enabled, reason = "toggleHaidhMode(UI)")
+            jalankanSinkronModeCuti()
+            // Dimatikan terlambat: tanya sholat yang sudah dikerjakan sejak suci.
+            val now = System.currentTimeMillis()
+            val zona = java.time.ZoneId.systemDefault()
+            val dari = java.time.Instant.ofEpochMilli(suciMs).atZone(zona).toLocalDate().minusDays(1)
+            val slots = generateSequence(dari) { it.plusDays(1) }.takeWhile { !it.isAfter(DateUtils.hariIni()) }
+                .flatMap { researchLogRepository.slotModeCuti(it) }.toList()
+            val belumDicatat = com.islami.Aha.data.research.ModeCutiPerJam.waktuSejakSuci(p, slots, now).filter { s ->
+                researchLogRepository.statusSlot(
+                    com.islami.Aha.data.research.SlotRef(
+                        com.islami.Aha.data.research.IbadahSlot(com.islami.Aha.data.research.ResearchSchema.Jenis.SHOLAT_WAJIB, s.detail, null), null
+                    ), s.tanggal.toString()
+                ) == null
+            }
+            if (belumDicatat.isNotEmpty() && now - suciMs > 60_000L) {
+                _uiState.update { it.copy(pertanyaanCuti = PertanyaanCuti.SejakSuci(suciMs, belumDicatat)) }
+            }
+        }
+    }
+
+    /** Mode Cuti tadi salah tekan: periode dihapus (juga dari server) dan tanggal hari ini dibuang. */
+    fun batalkanModeCuti() {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        val aktif = researchLogRepository.periodeCuti.aktif() ?: return
+        researchLogRepository.periodeCuti.hapus(aktif.id)
+        terapkanModeCuti(false, hapusHariIni = true)
+        val zona = java.time.ZoneId.systemDefault()
+        var t = java.time.Instant.ofEpochMilli(aktif.mulaiMs).atZone(zona).toLocalDate()
+        while (!t.isAfter(DateUtils.hariIni())) { UserPreferencesManager.hapusTanggalHaid(t.toString()); t = t.plusDays(1) }
+        researchLogRepository.scheduleUpload()
+    }
+
+    fun jawabSudahSempat(q: PertanyaanCuti.SudahSempat, sudah: Boolean) {
+        if (sudah) {
+            val akhir = minOf(q.mulaiHaidMs, System.currentTimeMillis(), q.slot.akhirMs)
+            _uiState.update { it.copy(pertanyaanCuti = PertanyaanCuti.JamSholat(q.slot, akhir)) }
+            return
+        }
+        viewModelScope.launch {
+            if (researchLogRepository.jawabBelumSholatSebelumHaid(q.slot.tanggal.toString(), q.slot.detail)) {
+                researchLogRepository.scheduleUpload()
+            }
+            lanjutPertanyaanCuti(q.slot)
+        }
+    }
+
+    fun simpanJamSholatCuti(q: PertanyaanCuti.JamSholat, jamMs: Long) {
+        viewModelScope.launch {
+            defaultHabitCompletion.catatKonfirmasiModeCuti(q.slot.tanggal.toString(), q.slot.detail, jamMs)
+            lanjutPertanyaanCuti(q.slot)
+        }
+    }
+
+    /** Batal memilih jam: kembali ke pertanyaan "Sudah sempat sholat ...?". */
+    fun batalJamSholatCuti(q: PertanyaanCuti.JamSholat) {
+        _uiState.update { it.copy(pertanyaanCuti = null) }
+        tampilkanPertanyaanCutiBerikutnya()
+    }
+
+    fun simpanSejakSuci(dikerjakan: List<Pair<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu, Long>>) {
+        _uiState.update { it.copy(pertanyaanCuti = null) }
+        viewModelScope.launch {
+            dikerjakan.forEach { (s, jam) -> defaultHabitCompletion.catatKonfirmasiModeCuti(s.tanggal.toString(), s.detail, jam) }
+            tampilkanPertanyaanCutiBerikutnya()
+        }
+    }
+
+    private fun terapkanModeCuti(enabled: Boolean, hapusHariIni: Boolean = !enabled) {
+        // Sinkron (bukan di dalam launch): periode dan status Mode Cuti harus berubah bersamaan, supaya
+        // selaraskanPeriodeCuti tidak melihat keadaan setengah jadi dan membuat/menutup periode sendiri.
+        UserPreferencesManager.setHaidhMode(enabled, reason = "toggleHaidhMode(UI)", hapusHariIni = hapusHariIni)
+        viewModelScope.launch {
             // Widget menyembunyikan hitungan sholat saat Mode Cuti: gambar ulang.
             com.islami.Aha.ui.widget.AhaWidgetUpdater.requestUpdate(context)
 

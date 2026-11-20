@@ -64,5 +64,7 @@ data class ResearchLogEntity(
     /** Paket 1, kolom v18. Sholat wajib dikerjakan: sendiri / berjamaah_rumah / berjamaah_masjid. */
     val caraSholat: String? = null,
     /** Paket 1, kolom v18. Dzikir setelah sholat dari kartu sholat: subuh..isya. */
-    val terkaitSholat: String? = null
+    val terkaitSholat: String? = null,
+    /** Paket 2, kolom v19. Sholat wajib udzur: haid_di_tengah_waktu / suci_di_tengah_waktu; null = bukan kasus batas. */
+    val kasusBatasCuti: String? = null
 )

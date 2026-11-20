@@ -111,6 +111,45 @@ async function seedPeserta() {
   }
 }
 
+describe("users/{uid}/periode_cuti (Paket 2)", () => {
+  const MULAI_MS = Date.parse("2026-11-19T09:00:00Z");
+  const periode = (o = {}) => ({
+    mode_cuti_mulai: Timestamp.fromMillis(MULAI_MS),
+    mode_cuti_selesai: null,
+    offset_waktu: "+07:00",
+    ...o,
+  });
+  const tulis = (data, { as = ALICE, uid = ALICE, id = `cuti-${MULAI_MS}` } = {}) =>
+    setDoc(doc(db(as), `users/${uid}/periode_cuti/${id}`), data);
+
+  test("peserta aktif: berlangsung lalu selesai", async () => {
+    await seedPeserta();
+    await assertSucceeds(tulis(periode()));
+    await assertSucceeds(tulis(periode({ mode_cuti_selesai: Timestamp.fromMillis(MULAI_MS + 6 * 36e5) })));
+    await assertSucceeds(getDoc(doc(db(ALICE), `users/${ALICE}/periode_cuti/cuti-${MULAI_MS}`)));
+    await assertSucceeds(deleteDoc(doc(db(ALICE), `users/${ALICE}/periode_cuti/cuti-${MULAI_MS}`)));
+  });
+
+  test("bentuk salah ditolak", async () => {
+    await seedPeserta();
+    await assertFails(tulis(periode(), { id: "cuti-123" })); // id tidak sama dengan jam mulai
+    await assertFails(tulis(periode({ mode_cuti_selesai: Timestamp.fromMillis(MULAI_MS) })));
+    await assertFails(tulis(periode({ mode_cuti_selesai: Timestamp.fromMillis(MULAI_MS - 1000) })));
+    const besok = Date.now() + 864e5;
+    await assertFails(tulis(periode({ mode_cuti_mulai: Timestamp.fromMillis(besok) }), { id: `cuti-${besok}` }));
+    await assertFails(tulis(periode({ offset_waktu: "WIB" })));
+    await assertFails(tulis({ mode_cuti_mulai: Timestamp.fromMillis(MULAI_MS), offset_waktu: "+07:00" }));
+    await assertFails(tulis(periode({ lokasi: "x" })));
+  });
+
+  test("bukan peserta aktif / bukan pemilik ditolak", async () => {
+    await assertFails(tulis(periode())); // belum ada profil penelitian
+    await seedPeserta();
+    await assertFails(tulis(periode(), { as: BOB }));
+    await assertFails(getDoc(doc(db(BOB), `users/${ALICE}/periode_cuti/cuti-${MULAI_MS}`)));
+  });
+});
+
 describe("users/{uid}: profil penelitian", () => {
   test("pemilik membuat profil lengkap", () =>
     assertSucceeds(setDoc(doc(db(ALICE), "users", ALICE), profil())));
@@ -704,6 +743,32 @@ describe("logs: status tiga nilai", () => {
     await assertFails(tulisLog({ status: "tidak", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti" }));
   });
 
+  test("Paket 2 konfirmasi_mode_cuti: dikerjakan (sholat wajib) dan udzur haid_di_tengah_waktu", async () => {
+    const k = { sumber_pencatatan: "konfirmasi_mode_cuti" };
+    await assertSucceeds(tulisLog({ ...k, keterangan_waktu: "tepat_waktu" }));
+    await assertFails(tulisLog({ ...DZ, ...k }));
+    const belum = { ...k, status: "udzur", kasus_batas_cuti: "haid_di_tengah_waktu" };
+    await assertSucceeds(tulisLog({ ...belum, nama_detail: "ashar", nama_detail_asli: null }));
+    // Udzur konfirmasi wajib berjam & berpenanda.
+    await assertFails(tulisLog({ ...belum, jam_pencatatan: null }));
+    await assertFails(tulisLog({ ...k, status: "udzur" }));
+    await assertFails(tulisLog({ ...belum, kasus_batas_cuti: "suci_di_tengah_waktu" }));
+    await assertFails(tulisLog({ ...belum, jenis_ibadah: "puasa", nama_detail: "ramadan", nama_detail_asli: null }));
+  });
+
+  test("Paket 2 kasus_batas_cuti: suci_di_tengah_waktu hanya udzur otomatis Dzuhur/Maghrib", async () => {
+    const oto = { status: "udzur", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti",
+      kasus_batas_cuti: "suci_di_tengah_waktu" };
+    await assertSucceeds(tulisLog({ ...oto, nama_detail: "dzuhur", nama_detail_asli: null }));
+    await assertSucceeds(tulisLog({ ...oto, nama_detail: "maghrib", nama_detail_asli: null }));
+    await assertFails(tulisLog({ ...oto, nama_detail: "isya", nama_detail_asli: null }));
+    await assertFails(tulisLog({ ...oto, nama_detail: "dzuhur", kasus_batas_cuti: "haid_di_tengah_waktu" }));
+    await assertFails(tulisLog({ ...oto, nama_detail: "dzuhur", kasus_batas_cuti: null }));
+    await assertFails(tulisLog({ ...oto, nama_detail: "dzuhur", kasus_batas_cuti: "lainnya" }));
+    await assertFails(tulisLog({ kasus_batas_cuti: "suci_di_tengah_waktu" })); // dikerjakan
+    await assertSucceeds(tulisLog({ status: "udzur", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti" }));
+  });
+
   test("Paket 1 keterangan_waktu: opsional, hanya sholat wajib dikerjakan", async () => {
     for (const k of ["tepat_waktu", "dicatat_terlambat", "qadha"]) {
       await assertSucceeds(tulisLog({ keterangan_waktu: k }));
@@ -739,9 +804,8 @@ describe("logs: status tiga nilai", () => {
     await assertFails(tulisLog({ ...DZ, cara_sholat: "sendiri" }));
     // TGL = Jumat.
     const jumat = { nama_detail: "jumat", nama_detail_asli: "Sholat Jumat" };
-    await assertSucceeds(tulisLog({ ...jumat, cara_sholat: "berjamaah_masjid" }));
-    await env.clearFirestore();
     await assertFails(tulisLog({ ...jumat, cara_sholat: "sendiri" }));
+    await assertSucceeds(tulisLog({ ...jumat, cara_sholat: "berjamaah_masjid" }));
   });
 
   test("Paket 1 terkait_sholat: hanya dzikir_bada_sholat dikerjakan, lima waktu", async () => {

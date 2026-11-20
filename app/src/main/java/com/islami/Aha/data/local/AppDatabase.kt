@@ -25,7 +25,7 @@ import com.islami.Aha.data.model.DzikirHabitEntity
         ResearchLogEntity::class,
         DzikirHabitEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -255,6 +255,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE research_logs ADD COLUMN alasanTertinggal TEXT")
                 db.execSQL("ALTER TABLE research_logs ADD COLUMN caraSholat TEXT")
                 db.execSQL("ALTER TABLE research_logs ADD COLUMN terkaitSholat TEXT")
+            }
+        }
+
+        /** v19 (Paket 2): kasus_batas_cuti. HANYA ADD COLUMN nullable; baris lama tetap NULL. */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE research_logs ADD COLUMN kasusBatasCuti TEXT")
             }
         }
 

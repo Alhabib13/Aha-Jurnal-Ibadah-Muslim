@@ -89,7 +89,7 @@ fun DialogAlasanTertinggal(namaSholat: String, onJawab: (String?) -> Unit) {
 }
 
 @Composable
-private fun PilihanPenuh(label: String, onClick: () -> Unit) {
+internal fun PilihanPenuh(label: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),

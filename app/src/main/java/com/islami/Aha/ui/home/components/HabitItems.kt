@@ -114,7 +114,9 @@ fun HomeHabitItem(
     onCaraSholat: ((String) -> Unit)? = null,
     /** Paket 1: tombol dzikir setelah sholat; null = tidak ditampilkan. */
     dzikirSetelah: com.islami.Aha.ui.home.DzikirSetelahUi? = null,
-    onDzikirSetelah: (Boolean) -> Unit = {}
+    onDzikirSetelah: (Boolean) -> Unit = {},
+    /** Paket 2: waktu sholat ini udzur (Mode Cuti): terkunci tanpa tombol apa pun. */
+    udzur: Boolean = false
 ) {
     val completionStateDescription = if (habit.isCompleted) {
         stringResource(R.string.home_completed_cd)
@@ -143,6 +145,10 @@ fun HomeHabitItem(
             .then(if (isCurrentPrayer) Modifier.border(1.dp, emas.copy(alpha = 0.7f), shape) else Modifier)
             .toggleable(value = habit.isCompleted, role = Role.Checkbox) {
                 when {
+                    udzur -> android.widget.Toast.makeText(
+                        context, "Udzur (Mode Cuti): ${habit.name.removePrefix("Sholat ")} tidak perlu dicatat",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
                     terkunci -> peringatkanBelumMasuk(context, habit)
                     tertinggal -> peringatkanTertinggal(context)
                     else -> onCheckedChange(!habit.isCompleted)
@@ -160,12 +166,12 @@ fun HomeHabitItem(
                     when {
                         habit.isCompleted -> Modifier.background(hijau)
                         tertinggal -> Modifier.background(MerahTertinggal)
-                        terkunci -> Modifier.border(2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
+                        terkunci || udzur -> Modifier.border(2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
                         else -> Modifier.border(2.dp, if (isCurrentPrayer) emas else MaterialTheme.colorScheme.outline, CircleShape)
                     }
                 )
         ) {
-            if (terkunci) {
+            if (terkunci || udzur) {
                 Icon(
                     Icons.Default.Lock, contentDescription = "Belum masuk waktu",
                     tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp)
@@ -196,12 +202,15 @@ fun HomeHabitItem(
                         color = emas.teks(),
                         modifier = Modifier.clip(CircleShape).background(emas.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 1.dp)
                     )
+                } else if (udzur) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("Udzur", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else if (habit.isCompleted) {
                     Spacer(Modifier.width(8.dp))
                     Text(if (jamDicatat != null) "Dicatat $jamDicatat" else "Dicatat", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = hijau.teks())
                 }
             }
-            AksiSholatWajib(
+            if (!udzur) AksiSholatWajib(
                 habit = habit,
                 currentTime = currentTime,
                 tertinggal = tertinggal,

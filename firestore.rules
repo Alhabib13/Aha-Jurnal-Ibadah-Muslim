@@ -291,8 +291,10 @@ service cloud.firestore {
   function validJamDanSumber(data) {
     return data.status == "dikerjakan"
         ? (data.jam_pencatatan is timestamp
-           && data.sumber_pencatatan in ["dari_notifikasi", "dari_notifikasi_dibuka", "buka_aplikasi",
-                                         "tidak_diketahui"])
+           && (data.sumber_pencatatan in ["dari_notifikasi", "dari_notifikasi_dibuka", "buka_aplikasi",
+                                          "tidak_diketahui"]
+               // Paket 2: jawaban "sudah" atas pertanyaan Mode Cuti (jam = jam sholat yang dipilih).
+               || (data.sumber_pencatatan == "konfirmasi_mode_cuti" && data.jenis_ibadah == "sholat_wajib")))
         : (data.jam_pencatatan == null && data.sumber_pencatatan == null)
           || (data.status == "tidak"
               && data.jenis_ibadah in ["sholat_wajib", "sholat_sunnah", "qadha_sholat", "puasa"]
@@ -300,7 +302,28 @@ service cloud.firestore {
               && data.sumber_pencatatan in ["dari_notifikasi", "buka_aplikasi"])
           || (data.status == "udzur"
               && data.jam_pencatatan == null
-              && data.sumber_pencatatan == "otomatis_mode_cuti");
+              && data.sumber_pencatatan == "otomatis_mode_cuti")
+          // Paket 2: jawaban "belum" saat haid mulai di tengah waktu (jam = saat menjawab).
+          || (data.status == "udzur"
+              && data.jenis_ibadah == "sholat_wajib"
+              && data.jam_pencatatan is timestamp
+              && data.sumber_pencatatan == "konfirmasi_mode_cuti");
+  }
+
+  // Paket 2 (opsional): penanda kasus batas Mode Cuti; hukumnya diterapkan di skrip ekspor.
+  // - haid_di_tengah_waktu: udzur dari jawaban "belum" (sumber konfirmasi_mode_cuti); udzur
+  //   konfirmasi WAJIB membawa penanda ini.
+  // - suci_di_tengah_waktu: udzur otomatis Dzuhur / Maghrib saat suci di waktu Ashar / Isya.
+  function validKasusBatasCuti(data) {
+    let kasus = data.get("kasus_batas_cuti", null);
+    return (kasus == null
+            || (data.jenis_ibadah == "sholat_wajib" && data.status == "udzur"
+                && ((kasus == "haid_di_tengah_waktu" && data.sumber_pencatatan == "konfirmasi_mode_cuti")
+                    || (kasus == "suci_di_tengah_waktu" && data.sumber_pencatatan == "otomatis_mode_cuti"
+                        && data.nama_detail in ["dzuhur", "maghrib"]))))
+        && (!("kasus_batas_cuti" in data) || kasus != null)
+        && !(data.status == "udzur" && data.sumber_pencatatan == "konfirmasi_mode_cuti"
+             && kasus != "haid_di_tengah_waktu");
   }
 
   // jadwal_tidak_tersedia (A3, opsional): hanya boleh ada dengan nilai true, pada sholat wajib /
@@ -446,7 +469,7 @@ service cloud.firestore {
   }
 
   function validLog(data, logId) {
-    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia"]).concat(logFieldsPaket1()))
+    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia", "kasus_batas_cuti"]).concat(logFieldsPaket1()))
         && data.keys().hasAll(logFields())
         && data.user_id == request.auth.uid
         && data.tanggal is string
@@ -467,7 +490,23 @@ service cloud.firestore {
         && validSelisih(data)
         && validJadwalTidakTersedia(data)
         && validPaket1(data)
+        && validKasusBatasCuti(data)
         && (data.jenis_ibadah == "dzikir" || dzikirFieldsKosong(data));
+  }
+
+  function validPeriodeCuti(docId, data) {
+    let kunci = ["mode_cuti_mulai", "mode_cuti_selesai", "offset_waktu"];
+    let batas = request.time + duration.value(5, "m");
+    return data.keys().hasOnly(kunci) && data.keys().hasAll(kunci)
+        && data.mode_cuti_mulai is timestamp
+        && data.mode_cuti_mulai <= batas
+        && docId == "cuti-" + string(data.mode_cuti_mulai.toMillis())
+        && (data.mode_cuti_selesai == null
+            || (data.mode_cuti_selesai is timestamp
+                && data.mode_cuti_selesai > data.mode_cuti_mulai
+                && data.mode_cuti_selesai <= batas))
+        && data.offset_waktu is string
+        && data.offset_waktu.matches("^[+-](0[0-9]|1[0-4]):[0-5][0-9]$");
   }
 
   // Penanda tilawah = KEADAAN (posisi terakhir), bukan kejadian; tidak masuk logs.
@@ -570,6 +609,14 @@ service cloud.firestore {
                     && tengahHariTunggal(database, request.resource.data)
                     && request.resource.data.diff(resource.data).unchangedKeys()
                          .hasAll(["user_id", "tanggal", "jenis_ibadah", "nama_detail"]);
+    }
+
+    // Paket 2: periode Mode Cuti (jam mulai haid & jam suci yang diisi pengguna). Data penelitian:
+    // hanya peserta aktif yang boleh menulis. ID = "cuti-{mulai dalam epoch ms}".
+    match /users/{userId}/periode_cuti/{docId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && pesertaAktif(database)
+                            && validPeriodeCuti(docId, request.resource.data);
     }
 
     match /users/{userId}/penanda/{jenis} {

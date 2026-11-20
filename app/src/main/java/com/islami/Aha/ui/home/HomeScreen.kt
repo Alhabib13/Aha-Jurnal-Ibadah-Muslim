@@ -326,6 +326,36 @@ fun HomeScreen(
             KhatamDialog(onDismiss = viewModel::dismissKhatamDialog)
         }
 
+        // Paket 2: Mode Cuti per jam.
+        when (val d = uiState.dialogModeCuti) {
+            is DialogModeCuti.Mulai -> com.islami.Aha.ui.home.components.DialogJamModeCuti(
+                mulai = true, palingAwalMs = d.palingAwalMs,
+                onSimpan = viewModel::mulaiModeCuti, onBatal = viewModel::tutupDialogModeCuti
+            )
+            is DialogModeCuti.Selesai -> com.islami.Aha.ui.home.components.DialogJamModeCuti(
+                mulai = false, palingAwalMs = d.mulaiMs + 60_000L,
+                onSimpan = viewModel::selesaiModeCuti, onBatal = viewModel::tutupDialogModeCuti,
+                onSalahTekan = if (d.bisaDibatalkan) viewModel::batalkanModeCuti else null
+            )
+            null -> Unit
+        }
+        when (val q = uiState.pertanyaanCuti) {
+            is PertanyaanCuti.SudahSempat -> com.islami.Aha.ui.home.components.DialogSudahSempat(
+                slot = q.slot, mulaiHaidMs = q.mulaiHaidMs,
+                onSudah = { viewModel.jawabSudahSempat(q, true) },
+                onBelum = { viewModel.jawabSudahSempat(q, false) }
+            )
+            is PertanyaanCuti.JamSholat -> com.islami.Aha.ui.home.components.DialogJamSholat(
+                slot = q.slot, palingAkhirMs = q.palingAkhirMs,
+                onSimpan = { viewModel.simpanJamSholatCuti(q, it) },
+                onBatal = { viewModel.batalJamSholatCuti(q) }
+            )
+            is PertanyaanCuti.SejakSuci -> com.islami.Aha.ui.home.components.DialogSejakSuci(
+                suciMs = q.suciMs, slots = q.slots, onSimpan = viewModel::simpanSejakSuci
+            )
+            null -> Unit
+        }
+
         // Paket 1: pertanyaan kartu sholat wajib (satu ketukan per jawaban).
         when (val p = uiState.pertanyaanSholat) {
             is PertanyaanSholat.Terlambat -> com.islami.Aha.ui.home.components.DialogKapanSholat(
@@ -769,6 +799,7 @@ fun HomeScreenContent(
                             uiState.detailSholat(habit) != com.islami.Aha.data.research.ResearchSchema.Detail.JUMAT
                         ) ({ cara -> onGantiCaraSholat(habit, cara) }) else null,
                         dzikirSetelah = uiState.dzikirSetelah(habit),
+                        udzur = uiState.udzur(habit),
                         onDzikirSetelah = { catat -> onDzikirSetelahSholat(habit, catat) }
                     )
                 }

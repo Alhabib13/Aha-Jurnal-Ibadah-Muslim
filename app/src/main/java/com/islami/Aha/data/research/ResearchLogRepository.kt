@@ -92,11 +92,6 @@ class ResearchLogRepository @Inject constructor(
         /** Tanggal Mode Cuti sejauh ini yang disamakan dengan baris udzur (satu siklus + sisa). */
         const val UDZUR_JENDELA_HARI = 45L
         private const val KATEGORI_PUASA_WAJIB = "Puasa Wajib"
-        /** Lima slot sholat wajib (perempuan tidak punya slot Jumat). */
-        private val SLOT_SHOLAT_WAJIB = listOf(
-            ResearchSchema.Detail.SUBUH, ResearchSchema.Detail.DZUHUR, ResearchSchema.Detail.ASHAR,
-            ResearchSchema.Detail.MAGHRIB, ResearchSchema.Detail.ISYA
-        ).map { IbadahSlot(ResearchSchema.Jenis.SHOLAT_WAJIB, it, null) }
 
 
         private fun prefixSesiDzikir(tanggal: String, slug: String, idHabit: String) =
@@ -104,6 +99,10 @@ class ResearchLogRepository @Inject constructor(
 
         /** Penghitung pembatalan centang sholat wajib (A2), dikirim di profil sebagai jumlah_dibatalkan. */
         const val KEY_JUMLAH_DIBATALKAN = "research_jumlah_dibatalkan"
+        /** Paket 2: tanggal mulai model Mode Cuti per jam; baris udzur sebelum tanggal ini tidak disentuh. */
+        const val KEY_MODE_CUTI_PER_JAM_SEJAK = "mode_cuti_per_jam_sejak"
+        /** Jam bawaan aplikasi (= HomeFardhuDefaults) untuk Mode Cuti bila tidak ada jadwal sama sekali. */
+        val JADWAL_BAWAAN = com.islami.Aha.data.jadwal.JadwalHari("04:20", "04:30", "05:45", "11:55", "15:10", "18:00", "19:15")
         /** Paket 1: cara sholat terakhir yang dipilih, bawaan saat mencentang berikutnya. */
         const val KEY_CARA_SHOLAT_TERAKHIR = "research_cara_sholat_terakhir"
 
@@ -370,79 +369,215 @@ class ResearchLogRepository @Inject constructor(
         return removeLatestDzikirSession(ResearchSchema.Detail.DZIKIR_BADA_SHOLAT, idDzikirSetelah(terkait), tanggal)
     }
 
-    // ---------- Mode Cuti: status udzur (Tahap 5) ----------
+    // ---------- Mode Cuti per jam (Paket 2; menggantikan udzur per tanggal Tahap 5) ----------
+
+    val periodeCuti by lazy { PeriodeCutiStore(sharedPreferences) }
 
     /**
-     * Menyamakan baris "udzur" dengan tanggal Mode Cuti dalam [jendelaHari] hari terakhir.
-     *
-     * - Tiap tanggal haid: slot sholat wajib (dan puasa Ramadan bila tanggalnya di bulan Ramadan
-     *   dan habit Puasa Wajib ada) yang BELUM punya baris mendapat "udzur". Baris yang sudah ada
-     *   ("dikerjakan" sebelum haid mulai, atau "tidak") dibiarkan.
-     * - Baris "udzur" pada tanggal yang bukan lagi tanggal haid (Mode Cuti dimatikan) dihapus,
-     *   termasuk di server. Hanya fungsi ini yang menulis "udzur", jadi udzur selalu = tanggal haid.
-     *
-     * Tanpa ini hari haid tampak seperti "tidak mencatat" dan membiaskan label profil.
-     * Cakupan udzur (sholat wajib & puasa) MENUNGGU VALIDASI PAKAR, sama dengan firestore.rules.
-     * @return jumlah baris yang ditulis atau dihapus.
+     * Jadwal untuk Mode Cuti: jadwal tanggal itu (tersimpan / hitung lokal), atau jam bawaan aplikasi
+     * (sama dengan kartu "Default lokal") bila tidak ada lokasi sama sekali. Beda dengan penguncian
+     * Paket 1: batas haid tetap harus dibandingkan dengan sesuatu.
      */
-    suspend fun sinkronUdzur(
-        tanggalHaid: Set<String>,
+    private fun jadwalModeCuti(tanggal: java.time.LocalDate): Pair<com.islami.Aha.data.jadwal.JadwalHari, java.time.ZoneId> =
+        runCatching { jadwalTersimpan.untukTanggal(tanggal) }.getOrNull()?.let { it.jadwal to it.zona }
+            ?: (JADWAL_BAWAAN to java.time.ZoneId.systemDefault())
+
+    fun slotModeCuti(tanggal: java.time.LocalDate): List<ModeCutiPerJam.SlotWaktu> {
+        val (jadwal, zona) = jadwalModeCuti(tanggal)
+        val besok = jadwalModeCuti(tanggal.plusDays(1)).takeIf { it.second == zona }?.first
+        return ModeCutiPerJam.slotHari(tanggal, jadwal, zona, besok)
+    }
+
+    /**
+     * Menyamakan periode dengan status Mode Cuti dari versi lama / perangkat lain:
+     * - Mode Cuti aktif tanpa periode berlangsung: periode dibuat mulai pukul 00.00 hari pertama
+     *   rangkaian tanggal haid yang berakhir hari ini (jam aslinya tidak pernah dicatat versi lama).
+     * - Mode Cuti mati tetapi masih ada periode berlangsung: diselesaikan sekarang.
+     * Juga menetapkan tanggal mulai model per jam: baris udzur sebelum tanggal itu tidak disentuh.
+     */
+    fun selaraskanPeriodeCuti(isHaidhMode: Boolean, tanggalHaid: Set<String>, nowMs: Long = System.currentTimeMillis()) {
+        val zona = java.time.ZoneId.systemDefault()
+        val hariIni = java.time.Instant.ofEpochMilli(nowMs).atZone(zona).toLocalDate()
+        val aktif = periodeCuti.aktif()
+        if (isHaidhMode && aktif == null) {
+            var awal = hariIni
+            while (awal.minusDays(1).toString() in tanggalHaid) awal = awal.minusDays(1)
+            val mulai = maxOf(
+                awal.atStartOfDay(zona).toInstant().toEpochMilli(),
+                (periodeCuti.periode().mapNotNull { it.selesaiMs }.maxOrNull() ?: 0L)
+            ).coerceAtMost(nowMs)
+            periodeCuti.mulai(mulai, nowMs)
+        } else if (!isHaidhMode && aktif != null) {
+            periodeCuti.selesai(nowMs, nowMs)
+        }
+        if (sharedPreferences.getString(KEY_MODE_CUTI_PER_JAM_SEJAK, null) == null) {
+            val awalPeriode = periodeCuti.periode().minOfOrNull { it.mulaiMs }
+                ?.let { java.time.Instant.ofEpochMilli(it).atZone(zona).toLocalDate().minusDays(1) }
+            sharedPreferences.edit()
+                .putString(KEY_MODE_CUTI_PER_JAM_SEJAK, minOf(awalPeriode ?: hariIni, hariIni).toString()).apply()
+        }
+    }
+
+    data class HasilModeCuti(val berubah: Int, val tanyaHaid: List<ModeCutiPerJam.SlotWaktu>)
+
+    /**
+     * Menyamakan baris "udzur" sholat wajib (dan puasa Ramadan) dengan periode Mode Cuti, per waktu
+     * sholat (lihat [ModeCutiPerJam]). Baris otomatis milik fungsi ini: ditulis, diberi/dilepas penanda
+     * suci_di_tengah_waktu, dan dihapus bila tidak lagi berlaku (mis. jam suci lebih awal). Catatan
+     * pengguna (dikerjakan / tidak / jawaban konfirmasi "sudah") tidak pernah ditimpa. Jawaban "belum"
+     * untuk haid di tengah waktu dihapus bila periodenya berubah sehingga kasus itu tidak ada lagi.
+     *
+     * Hanya tanggal sejak model per jam berlaku dan dalam [jendelaHari] hari terakhir yang disentuh.
+     * @return jumlah baris berubah dan waktu yang perlu ditanyakan "Sudah sempat sholat ...?".
+     */
+    suspend fun sinkronModeCuti(
         perempuan: Boolean,
-        hariIni: java.time.LocalDate = com.islami.Aha.util.DateUtils.hariIni(),
+        nowMs: Long = System.currentTimeMillis(),
         jendelaHari: Long = UDZUR_JENDELA_HARI
-    ): Int {
-        val sejak = hariIni.minusDays(jendelaHari)
-        val target = if (!perempuan) emptySet() else tanggalHaid.mapNotNull { t ->
-            runCatching { java.time.LocalDate.parse(t) }.getOrNull()?.takeIf { !it.isBefore(sejak) && !it.isAfter(hariIni) }
-        }.toSet()
+    ): HasilModeCuti {
+        val zona = java.time.ZoneId.systemDefault()
+        val hariIni = java.time.Instant.ofEpochMilli(nowMs).atZone(zona).toLocalDate()
+        val batas = sharedPreferences.getString(KEY_MODE_CUTI_PER_JAM_SEJAK, null)
+            ?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: hariIni
+        val sejak = maxOf(hariIni.minusDays(jendelaHari), batas)
+        val periode = if (perempuan) periodeCuti.periode() else emptyList()
+        // Hanya tanggal yang disentuh periode (+1 hari sebelumnya: Isya berlanjut sampai Subuh).
+        val tanggal = generateSequence(sejak) { it.plusDays(1) }.takeWhile { !it.isAfter(hariIni) }
+            .filter { t -> periode.any { p -> menyentuh(p, t, zona, nowMs) } }.toList()
+        val slots = tanggal.flatMap { slotModeCuti(it) }
+        val rencana = ModeCutiPerJam.rencana(periode, slots, nowMs)
+        val kunciUdzur = rencana.udzur.mapKeys { (s, _) -> kunciSlot(s) }
+        val kunciTanya = rencana.tanyaHaid.map { kunciSlot(it) }.toSet()
         var berubah = 0
-        // Udzur yang tanggalnya sudah bukan tanggal haid: hapus.
-        researchLogDao.getByStatusBetween(ResearchSchema.Status.UDZUR, sejak.toString(), hariIni.toString())
-            .filter { runCatching { java.time.LocalDate.parse(it.tanggal) }.getOrNull() !in target }
-            .forEach { removeBySlotKey(it.slotKey); berubah++ }
-        if (target.isEmpty()) return berubah
+
+        // 1. Baris lama yang tidak lagi berlaku.
+        researchLogDao.getByStatusBetween(ResearchSchema.Status.UDZUR, sejak.toString(), hariIni.toString()).forEach { row ->
+            val otomatis = row.sumberPencatatan == null || row.sumberPencatatan == ResearchSchema.Sumber.OTOMATIS_MODE_CUTI
+            val konfirmasi = row.sumberPencatatan == ResearchSchema.Sumber.KONFIRMASI_MODE_CUTI
+            when {
+                row.jenisIbadah == ResearchSchema.Jenis.PUASA -> Unit // puasa di bawah
+                otomatis && row.slotKey !in kunciUdzur -> { removeBySlotKey(row.slotKey); berubah++ }
+                otomatis && kunciUdzur[row.slotKey] != row.kasusBatasCuti -> {
+                    researchLogDao.upsert(row.copy(kasusBatasCuti = kunciUdzur[row.slotKey], isSynced = false, updatedAt = nowMs))
+                    berubah++
+                }
+                konfirmasi && row.slotKey !in kunciTanya -> { removeBySlotKey(row.slotKey); berubah++ }
+            }
+        }
+        // 2. Udzur baru untuk waktu yang seluruhnya di dalam masa haid dan belum punya catatan.
+        for ((slot, kasus) in rencana.udzur) {
+            val key = kunciSlot(slot)
+            if (researchLogDao.getBySlotKey(key) != null) continue
+            tulisUdzur(key, slot.tanggal.toString(), IbadahSlot(ResearchSchema.Jenis.SHOLAT_WAJIB, slot.detail, null),
+                jamMs = null, sumber = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI, kasus = kasus, nowMs = nowMs)
+            berubah++
+        }
+        // 3. Puasa Ramadan: hari puasa (Subuh..Maghrib) yang tersentuh haid.
+        berubah += sinkronPuasaRamadan(periode, sejak, hariIni, nowMs)
+
+        val tanya = rencana.tanyaHaid.filter { researchLogDao.getBySlotKey(kunciSlot(it)) == null }
+        return HasilModeCuti(berubah, tanya)
+    }
+
+    private fun menyentuh(p: ModeCutiPerJam.Periode, t: java.time.LocalDate, zona: java.time.ZoneId, nowMs: Long): Boolean {
+        val awal = t.atStartOfDay(zona).toInstant().toEpochMilli()
+        val akhir = t.plusDays(2).atStartOfDay(zona).toInstant().toEpochMilli() // Isya sampai Subuh besok
+        return p.mulaiMs < akhir && (p.selesaiMs ?: nowMs) > awal
+    }
+
+    private fun kunciSlot(s: ModeCutiPerJam.SlotWaktu) =
+        ResearchSchema.slotKey(s.tanggal.toString(), ResearchSchema.Jenis.SHOLAT_WAJIB, s.detail)
+
+    private suspend fun sinkronPuasaRamadan(periode: List<ModeCutiPerJam.Periode>, sejak: java.time.LocalDate, hariIni: java.time.LocalDate, nowMs: Long): Int {
         val adaPuasaWajib = runCatching {
             habitDao.getHabitsSnapshot().any { it.category == KATEGORI_PUASA_WAJIB }
         }.getOrDefault(false)
-        for (tanggal in target.sorted()) {
-            val slots = SLOT_SHOLAT_WAJIB.toMutableList()
-            if (adaPuasaWajib && bulanRamadan(tanggal)) slots += IbadahSlot(ResearchSchema.Jenis.PUASA, ResearchSchema.Detail.RAMADAN, null)
-            for (slot in slots) {
-                val key = slotKeyOrNull(SlotRef(slot, null), tanggal.toString()) ?: continue
-                if (researchLogDao.getBySlotKey(key) != null) continue
-                val sekarang = System.currentTimeMillis()
-                researchLogDao.upsert(
-                    ResearchLogEntity(
-                        slotKey = key,
-                        tanggal = tanggal.toString(),
-                        jenisIbadah = slot.jenisIbadah,
-                        namaDetail = slot.namaDetail,
-                        namaDetailAsli = null,
-                        status = ResearchSchema.Status.UDZUR,
-                        jumlah = null,
-                        jilid = null,
-                        // Hasil penyimpulan aplikasi dari Mode Cuti: tanpa jam; sumber diberi nilai
-                        // jelas supaya tidak tertukar dengan data rusak (aturan validJamDanSumber).
-                        jamPencatatan = null,
-                        sumberPencatatan = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI,
-                        ownerUid = currentUid(),
-                        isSynced = false,
-                        updatedAt = sekarang,
-                        jumlahAyat = null,
-                        juz = null,
-                        offsetWaktu = ResearchTime.offsetString(sekarang),
-                        selisihMenitDariAdzan = null,
-                        modePencatatan = null,
-                        waktuDzikir = null,
-                        targetHitungan = null,
-                        durasiDetik = null
-                    )
-                )
-                deletedSyncDao.deleteByRecordIdAndType(key, RECORD_TYPE)
-                berubah++
-            }
+        val slot = IbadahSlot(ResearchSchema.Jenis.PUASA, ResearchSchema.Detail.RAMADAN, null)
+        var berubah = 0
+        val target = if (!adaPuasaWajib) emptySet() else generateSequence(sejak) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(hariIni) }
+            .filter { bulanRamadan(it) }
+            .filter { t ->
+                val s = slotModeCuti(t)
+                val awal = s.firstOrNull { it.detail == ResearchSchema.Detail.SUBUH }?.mulaiMs ?: return@filter false
+                val akhir = s.firstOrNull { it.detail == ResearchSchema.Detail.MAGHRIB }?.mulaiMs ?: return@filter false
+                awal <= nowMs && periode.any { p -> p.mulaiMs < akhir && (p.selesaiMs ?: nowMs) > awal }
+            }.map { it.toString() }.toSet()
+        researchLogDao.getByStatusBetween(ResearchSchema.Status.UDZUR, sejak.toString(), hariIni.toString())
+            .filter { it.jenisIbadah == ResearchSchema.Jenis.PUASA && it.tanggal !in target }
+            .forEach { removeBySlotKey(it.slotKey); berubah++ }
+        for (t in target) {
+            val key = slotKeyOrNull(SlotRef(slot, null), t) ?: continue
+            if (researchLogDao.getBySlotKey(key) != null) continue
+            tulisUdzur(key, t, slot, jamMs = null, sumber = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI, kasus = null, nowMs = nowMs)
+            berubah++
         }
         return berubah
+    }
+
+    private suspend fun tulisUdzur(key: String, tanggal: String, slot: IbadahSlot, jamMs: Long?, sumber: String, kasus: String?, nowMs: Long) {
+        researchLogDao.upsert(
+            ResearchLogEntity(
+                slotKey = key,
+                tanggal = tanggal,
+                jenisIbadah = slot.jenisIbadah,
+                namaDetail = slot.namaDetail,
+                namaDetailAsli = null,
+                status = ResearchSchema.Status.UDZUR,
+                jumlah = null,
+                jilid = null,
+                // Udzur otomatis: tanpa jam. Jawaban "belum" (konfirmasi): jam = saat menjawab.
+                jamPencatatan = jamMs,
+                sumberPencatatan = sumber,
+                ownerUid = currentUid(),
+                isSynced = false,
+                updatedAt = nowMs,
+                jumlahAyat = null,
+                juz = null,
+                offsetWaktu = ResearchTime.offsetString(jamMs ?: nowMs),
+                selisihMenitDariAdzan = null,
+                modePencatatan = null,
+                waktuDzikir = null,
+                targetHitungan = null,
+                durasiDetik = null,
+                kasusBatasCuti = kasus
+            )
+        )
+        deletedSyncDao.deleteByRecordIdAndType(key, RECORD_TYPE)
+    }
+
+    /**
+     * Jawaban "belum" atas "Sudah sempat sholat [detail]?" (haid mulai di tengah waktunya): udzur dengan
+     * kasus_batas_cuti = haid_di_tengah_waktu, sumber konfirmasi_mode_cuti, jam = saat menjawab.
+     * Jawaban "sudah" dicatat lewat DefaultHabitCompletionRepository.catatKonfirmasiModeCuti.
+     */
+    suspend fun jawabBelumSholatSebelumHaid(tanggal: String, detail: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val slot = IbadahSlot(ResearchSchema.Jenis.SHOLAT_WAJIB, detail, null)
+        val key = slotKeyOrNull(SlotRef(slot, null), tanggal) ?: return false
+        if (researchLogDao.getBySlotKey(key) != null) return false
+        tulisUdzur(key, tanggal, slot, jamMs = nowMs, sumber = ResearchSchema.Sumber.KONFIRMASI_MODE_CUTI,
+            kasus = ModeCutiPerJam.HAID_DI_TENGAH_WAKTU, nowMs = nowMs)
+        return true
+    }
+
+    /** Unggah periode Mode Cuti (hanya peserta aktif; dipanggil dari [syncPending] setelah profil siap). */
+    private suspend fun syncPeriodeCuti(uid: String) {
+        val col = firestore?.collection(ResearchSchema.COLLECTION_USERS)?.document(uid)
+            ?.collection(ResearchSchema.PeriodeCuti.SUBCOLLECTION) ?: return
+        for (id in periodeCuti.hapusanTertunda()) {
+            withTimeout(WRITE_TIMEOUT_MS) { col.document(id).delete().await() }
+            periodeCuti.hapusanTerkirim(id)
+        }
+        for (b in periodeCuti.semua().filter { !it.terkirim }) {
+            val p = b.periode
+            val data = mapOf(
+                ResearchSchema.PeriodeCuti.MULAI to Timestamp(Date(p.mulaiMs)),
+                ResearchSchema.PeriodeCuti.SELESAI to p.selesaiMs?.let { Timestamp(Date(it)) },
+                ResearchSchema.PeriodeCuti.OFFSET_WAKTU to ResearchTime.offsetString(p.selesaiMs ?: p.mulaiMs)
+            )
+            withTimeout(WRITE_TIMEOUT_MS) { col.document(p.id).set(data).await() }
+            periodeCuti.tandaiTerkirim(p)
+        }
     }
 
     private fun bulanRamadan(tanggal: java.time.LocalDate): Boolean = runCatching {
@@ -590,6 +725,13 @@ class ResearchLogRepository @Inject constructor(
                 chunk.forEach { batch.delete(it.reference) }
                 withTimeout(WRITE_TIMEOUT_MS) { batch.commit().await() }
             }
+            // Periode Mode Cuti (data penelitian) ikut dihapus; di HP tetap ada untuk Mode Cuti.
+            val periode = withTimeout(RESTORE_TIMEOUT_MS) {
+                db.collection(ResearchSchema.COLLECTION_USERS).document(uid)
+                    .collection(ResearchSchema.PeriodeCuti.SUBCOLLECTION).get(com.google.firebase.firestore.Source.SERVER).await()
+            }.documents
+            periode.forEach { withTimeout(WRITE_TIMEOUT_MS) { it.reference.delete().await() } }
+            periodeCuti.tandaiBelumTerkirim()
             // Profil penelitian ikut dihapus (subkoleksi penanda/target/dzikir_habits tidak tersentuh).
             withTimeout(WRITE_TIMEOUT_MS) {
                 db.collection(ResearchSchema.COLLECTION_USERS).document(uid).delete().await()
@@ -759,7 +901,8 @@ class ResearchLogRepository @Inject constructor(
                     keteranganWaktu = doc.getString(ResearchSchema.Log.KETERANGAN_WAKTU),
                     alasanTertinggal = doc.getString(ResearchSchema.Log.ALASAN_TERTINGGAL),
                     caraSholat = doc.getString(ResearchSchema.Log.CARA_SHOLAT),
-                    terkaitSholat = doc.getString(ResearchSchema.Log.TERKAIT_SHOLAT)
+                    terkaitSholat = doc.getString(ResearchSchema.Log.TERKAIT_SHOLAT),
+                    kasusBatasCuti = doc.getString(ResearchSchema.Log.KASUS_BATAS_CUTI)
                 )
             }
             researchLogDao.insertIgnore(rows)
@@ -827,6 +970,13 @@ class ResearchLogRepository @Inject constructor(
             }
         }
 
+        if (bolehUnggah && profilSiap) {
+            runCatching { syncPeriodeCuti(uid) }.onFailure { error ->
+                if (error.isRetryable()) return failure(changed, retry = true, error)
+                firstIssue = firstIssue ?: failure(changed, retry = false, error)
+            }
+        }
+
         val pendingUploads = if (bolehUnggah && profilSiap) researchLogDao.getPendingUploads(uid) else emptyList()
         for (row in pendingUploads) {
             val result = runCatching {
@@ -863,6 +1013,8 @@ class ResearchLogRepository @Inject constructor(
         clearRestoreFlags()
         tilawahState.clearLocal()
         dzikirHabitDao.deleteAll()
+        periodeCuti.bersihkan()
+        sharedPreferences.edit().remove(KEY_MODE_CUTI_PER_JAM_SEJAK).apply()
     }
 
     private fun clearRestoreFlags() {
@@ -1047,6 +1199,8 @@ class ResearchLogRepository @Inject constructor(
         alasanTertinggal?.let { put(ResearchSchema.Log.ALASAN_TERTINGGAL, it) }
         caraSholat?.let { put(ResearchSchema.Log.CARA_SHOLAT, it) }
         terkaitSholat?.let { put(ResearchSchema.Log.TERKAIT_SHOLAT, it) }
+        // Paket 2.
+        kasusBatasCuti?.let { put(ResearchSchema.Log.KASUS_BATAS_CUTI, it) }
     }
 
     private fun ResearchLogEntity.toFirestoreWajib(uid: String): Map<String, Any?> = mapOf(

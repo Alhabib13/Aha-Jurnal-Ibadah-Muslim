@@ -46,6 +46,21 @@ sealed class PertanyaanSholat {
     data class Alasan(override val habit: Habit) : PertanyaanSholat()
 }
 
+/** Paket 2: dialog jam saat menyalakan / mematikan Mode Cuti. */
+sealed class DialogModeCuti {
+    /** "Mulai halangan jam berapa?"; [palingAwalMs] = akhir periode sebelumnya. */
+    data class Mulai(val palingAwalMs: Long) : DialogModeCuti()
+    /** "Suci sejak jam berapa?"; [bisaDibatalkan] = periode baru saja dimulai (salah tekan). */
+    data class Selesai(val mulaiMs: Long, val bisaDibatalkan: Boolean) : DialogModeCuti()
+}
+
+/** Paket 2: pertanyaan Mode Cuti per waktu sholat. */
+sealed class PertanyaanCuti {
+    data class SudahSempat(val slot: com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu, val mulaiHaidMs: Long) : PertanyaanCuti()
+    data class JamSholat(val slot: com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu, val palingAkhirMs: Long) : PertanyaanCuti()
+    data class SejakSuci(val suciMs: Long, val slots: List<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu>) : PertanyaanCuti()
+}
+
 /** Paket 1: tombol "+ Dzikir setelah sholat" di kartu sholat wajib yang sudah dicentang. */
 data class DzikirSetelahUi(val dicatat: Boolean, val bisaDiubah: Boolean)
 
@@ -141,8 +156,15 @@ data class HomeUiState(
     val caraSholatHariIni: Map<String, String> = emptyMap(),
     /** terkait_sholat yang sudah punya catatan dzikir setelah sholat hari ini. */
     val dzikirSetelahHariIni: Set<String> = emptySet(),
-    val pertanyaanSholat: PertanyaanSholat? = null
+    val pertanyaanSholat: PertanyaanSholat? = null,
+    // ---- Paket 2 ----
+    val dialogModeCuti: DialogModeCuti? = null,
+    val pertanyaanCuti: PertanyaanCuti? = null
 ) {
+    /** Paket 2: waktu sholat ini udzur (Mode Cuti); kartu terkunci. */
+    fun udzur(habit: Habit): Boolean =
+        detailSholat(habit)?.let { statusSholatHariIni[it] } == com.islami.Aha.data.research.ResearchSchema.Status.UDZUR
+
     /** nama_detail kartu sholat wajib (Jumat sudah diganti namanya di [filteredHabits]); null bila bukan. */
     fun detailSholat(habit: Habit): String? =
         com.islami.Aha.data.research.ResearchMapping.fromDefaultHabit(habit.name, habit.category)
@@ -156,6 +178,11 @@ data class HomeUiState(
     /** Kartu dikunci: waktunya belum masuk dan belum dicentang. */
     fun terkunci(habit: Habit): Boolean =
         !habit.isCompleted && posisiSholat(habit) == com.islami.Aha.data.jadwal.JendelaSholat.Posisi.BELUM_MASUK
+
+    /** Mode Cuti: sholat sunnah & puasa tetap disembunyikan; kartu fardhu tampil dengan status per waktu. */
+    private fun disembunyikanSaatCuti(habit: Habit): Boolean =
+        isHaidhMode && (selectedMainCategory == "Puasa" ||
+            (selectedMainCategory == "Sholat" && habit.category != "Sholat Fardhu"))
 
     fun caraSholat(habit: Habit): String? =
         if (!habit.isCompleted) null else detailSholat(habit)?.let { caraSholatHariIni[it] }
@@ -361,9 +388,7 @@ data class HomeUiState(
                 if (habit.category == "Puasa Wajib" && (!isRamadanMonth || !puasaWajibRamadanEnabled)) return@filter false
                 if (habit.category == "Sholat Tarawih" && (!isRamadanMonth || !sholatTarawihEnabled)) return@filter false
                 
-                if (isHaidhMode && (selectedMainCategory == "Sholat" || selectedMainCategory == "Puasa")) {
-                    return@filter false
-                }
+                if (disembunyikanSaatCuti(habit)) return@filter false
                 
                 true
             }.map { habit ->

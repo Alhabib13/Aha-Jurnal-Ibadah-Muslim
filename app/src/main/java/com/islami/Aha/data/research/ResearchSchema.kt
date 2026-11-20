@@ -124,6 +124,21 @@ object ResearchSchema {
         const val CARA_SHOLAT = "cara_sholat"
         /** Dzikir dzikir_bada_sholat dari kartu sholat: waktu sholat yang diikutinya. */
         const val TERKAIT_SHOLAT = "terkait_sholat"
+        /**
+         * Paket 2 (opsional): penanda kasus batas Mode Cuti, aturannya diterapkan di skrip ekspor.
+         * haid_di_tengah_waktu / suci_di_tengah_waktu; lihat ModeCutiPerJam.
+         */
+        const val KASUS_BATAS_CUTI = "kasus_batas_cuti"
+    }
+
+    /** Paket 2: `users/{uid}/periode_cuti/{id}`, id = "cuti-{mulaiMs}". */
+    object PeriodeCuti {
+        const val SUBCOLLECTION = "periode_cuti"
+        const val MULAI = "mode_cuti_mulai"
+        /** null selama masih berlangsung. */
+        const val SELESAI = "mode_cuti_selesai"
+        /** Zona waktu HP saat periode terakhir diubah, mis. "+07:00". */
+        const val OFFSET_WAKTU = "offset_waktu"
     }
 
     object KeteranganWaktu {
@@ -265,6 +280,11 @@ object ResearchSchema {
          * Sebelum perbaikan A1-A4 baris udzur bersumber null; skrip ekspor mengisinya dengan nilai ini.
          */
         const val OTOMATIS_MODE_CUTI = "otomatis_mode_cuti"
+        /**
+         * Paket 2: jawaban pengguna atas pertanyaan Mode Cuti ("Sudah sempat sholat ...?" saat haid
+         * mulai di tengah waktu, atau "sholat apa saja yang sudah dikerjakan" sejak suci). Sholat wajib.
+         */
+        const val KONFIRMASI_MODE_CUTI = "konfirmasi_mode_cuti"
     }
 
     /** nama_detail yang sah per jenis_ibadah; iqro & qadha_sholat tidak punya detail. */

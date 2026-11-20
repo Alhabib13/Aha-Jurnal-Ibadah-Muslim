@@ -147,6 +147,8 @@ class DefaultHabitCompletionRepository @Inject constructor(
             source = "DEFAULT"
         )
         val researchSlot = slotUntuk(habit, dateKey)
+        // Paket 2: waktu sholat yang udzur (Mode Cuti) terkunci; centang dari jalur mana pun ditolak.
+        if (completed && researchLogRepository.statusSlot(researchSlot, dateKey) == ResearchSchema.Status.UDZUR) return null
         val lawan = slotLawan(researchSlot)
         val keterangan = if (completed && researchSlot?.slot?.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB) {
             researchLogRepository.keteranganWaktu(researchSlot.slot.namaDetail, dateKey, nowMs, jawabanTerlambat)
@@ -198,6 +200,7 @@ class DefaultHabitCompletionRepository @Inject constructor(
         val habit = habitDao.getHabitById(habitId) ?: return false
         if (dateKey > DateUtils.getTodayKey() || isCompletedOn(habitId, dateKey)) return false
         val slot = slotUntuk(habit, dateKey)
+        if (researchLogRepository.statusSlot(slot, dateKey) == ResearchSchema.Status.UDZUR) return false
         val ditulis = appDatabase.withTransaction {
             researchLogRepository.recordTidakDariNotifikasi(slot, dateKey, sumber = sumber, alasanTertinggal = alasan).also { ok ->
                 if (ok) researchLogRepository.remove(slotLawan(slot), dateKey)
@@ -217,6 +220,21 @@ class DefaultHabitCompletionRepository @Inject constructor(
         val habit = habitDao.getHabitById(habitId) ?: return null
         val slot = slotUntuk(habit, dateKey)?.takeIf { it.slot.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB } ?: return null
         return researchLogRepository.jendelaSholat(slot.slot.namaDetail, dateKey)?.posisi(nowMs)
+    }
+
+    /**
+     * Paket 2: jawaban "sudah" atas pertanyaan Mode Cuti (haid mulai di tengah waktu, atau sholat yang
+     * dikerjakan sejak suci): centang sholat [detail] pada [tanggal] dengan jam = [jamSholatMs] yang
+     * dipilih pengguna, sumber konfirmasi_mode_cuti. keterangan_waktu dihitung dari jam itu.
+     */
+    suspend fun catatKonfirmasiModeCuti(tanggal: String, detail: String, jamSholatMs: Long): Boolean {
+        // Mode Cuti hanya untuk perempuan: tidak ada slot Jumat, Dzuhur dicari lewat habit Dzuhur.
+        val habit = habitDao.getFardhuHabits().firstOrNull {
+            ResearchLogRepository.slotForDefaultHabit(it.name, it.category)?.slot?.namaDetail == detail
+        } ?: return false
+        return setCompleted(
+            habit.id, true, ResearchSchema.Sumber.KONFIRMASI_MODE_CUTI, dateKey = tanggal, nowMs = jamSholatMs
+        )?.berubah == true
     }
 
     /** Paket 1: jawaban alasan sesudah "Tertinggal" atau sesudah memilih qadha. */

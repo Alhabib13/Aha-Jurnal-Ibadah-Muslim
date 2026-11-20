@@ -81,6 +81,8 @@ KOLOM_LOG = [
     "alasan_tertinggal",
     "cara_sholat",
     "terkait_sholat",
+    # Paket 2.
+    "kasus_batas_cuti",
 ]
 
 ALASAN_DIKECUALIKAN = "dikecualikan (akun uji/peneliti)"

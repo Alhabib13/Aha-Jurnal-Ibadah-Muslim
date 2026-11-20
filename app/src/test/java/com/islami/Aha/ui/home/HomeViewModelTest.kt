@@ -277,7 +277,9 @@ class HomeViewModelTest {
     @Test
     fun `sholat header during mode cuti shows state, never a count`() {
         val state = HomeUiState(selectedMainCategory = "Sholat", isHaidhMode = true, allHabits = sampleHabits)
-        assertEquals(0, state.totalHabitsCount)
+        // Paket 2: kartu fardhu tetap tampil (status per waktu sholat); sub-tab sunnah tetap kosong.
+        assertEquals(sampleHabits.count { it.category == "Sholat Fardhu" }, state.totalHabitsCount)
+        assertEquals(0, state.copy(selectedSubTabIndex = 1).totalHabitsCount)
         assertEquals("Mode Cuti aktif", state.habitHeaderLabel)
         assertEquals("Mode Cuti aktif", state.copy(selectedMainCategory = "Puasa").habitHeaderLabel)
     }

@@ -251,7 +251,12 @@ object UserPreferencesManager {
         }
     }
     
-    fun setHaidhMode(enabled: Boolean, reason: String = "Unknown") {
+    /**
+     * [hapusHariIni] = tanggal hari ini dibuang dari tanggal haid saat dimatikan (perilaku lama).
+     * Mode Cuti per jam (Paket 2) memakai false: hari suci tetap hari yang tersentuh haid; status per
+     * waktu sholat diatur periode Mode Cuti, bukan tanggal ini.
+     */
+    fun setHaidhMode(enabled: Boolean, reason: String = "Unknown", hapusHariIni: Boolean = true) {
         if (!enabled && _isHaidhMode.value) {
             // Log this to Firestore or SharedPreferences so we can read it!
             prefs?.edit()?.putString("DEBUG_HAIDH_OFF_REASON", reason)?.apply()
@@ -263,13 +268,20 @@ object UserPreferencesManager {
         val dates = getHaidhDates().toMutableSet()
         if (enabled) {
             dates.add(dateKey)
-        } else {
+        } else if (hapusHariIni) {
             dates.remove(dateKey)
         }
         prefs?.edit()?.putStringSet(KEY_HAIDH_DATES, dates)?.apply()
         _haidhDates.value = dates.toSet()
     }
     
+    /** Paket 2: Mode Cuti salah tekan dibatalkan: tanggal [dateKey] dibuang lagi. */
+    fun hapusTanggalHaid(dateKey: String) {
+        val dates = getHaidhDates() - dateKey
+        prefs?.edit()?.putStringSet(KEY_HAIDH_DATES, dates)?.apply()
+        _haidhDates.value = dates
+    }
+
     fun setHaidhDates(dates: List<String>) {
         val mergedDates = getHaidhDates().toMutableSet()
         mergedDates.addAll(dates)

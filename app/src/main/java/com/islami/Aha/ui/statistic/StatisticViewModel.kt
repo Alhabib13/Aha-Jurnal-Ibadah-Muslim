@@ -40,7 +40,9 @@ data class PastDayHabitItem(
     val name: String,
     val isCompleted: Boolean,
     val category: String,
-    val isSunnah: Boolean
+    val isSunnah: Boolean,
+    /** Paket 2: waktu sholat ini udzur (Mode Cuti per jam): ditampilkan terkunci. */
+    val udzur: Boolean = false
 )
 
 data class StatisticUiState(
@@ -315,7 +317,10 @@ class StatisticViewModel @Inject constructor(
 
             val items = mutableListOf<PastDayHabitItem>()
             fardhuHabits.forEach { habit ->
-                if (isHaidh && (habit.category.startsWith("Sholat") || habit.category.startsWith("Puasa"))) return@forEach
+                // Paket 2: sholat fardhu tetap tampil di tanggal Mode Cuti; waktu yang udzur dikunci.
+                if (isHaidh && habit.category != "Sholat Fardhu" &&
+                    (habit.category.startsWith("Sholat") || habit.category.startsWith("Puasa"))
+                ) return@forEach
                 val key = "default_${habit.id}"
                 var displayTitle = habit.name
                 if (isJumatEnabled && isFriday && habit.name == "Sholat Dzuhur") {
@@ -327,7 +332,10 @@ class StatisticViewModel @Inject constructor(
                     name = displayTitle,
                     isCompleted = completedKeys.contains(key),
                     category = habit.category,
-                    isSunnah = false
+                    isSunnah = false,
+                    udzur = habit.category == "Sholat Fardhu" && researchLogRepository.statusSlot(
+                        com.islami.Aha.data.research.ResearchLogRepository.slotForDefaultHabit(displayTitle, habit.category), dateKey
+                    ) == com.islami.Aha.data.research.ResearchSchema.Status.UDZUR
                 ))
             }
             sunnahHabitsList.forEach { sunnah ->
@@ -384,6 +392,7 @@ class StatisticViewModel @Inject constructor(
 
     fun togglePastDayHabitCompletion(item: PastDayHabitItem) {
         val dateKey = _selectedPastDate.value ?: return
+        if (item.udzur) return
         viewModelScope.launch {
             val willComplete = !item.isCompleted
             if (!item.isSunnah) {

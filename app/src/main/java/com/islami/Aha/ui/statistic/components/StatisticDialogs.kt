@@ -80,7 +80,7 @@ fun PastDayHabitsList(
         if (cuti) {
             Spacer(Modifier.height(10.dp))
             Text(
-                "Mode Cuti di tanggal ini: sholat dan puasa tidak perlu dicatat.",
+                "Mode Cuti di tanggal ini: waktu sholat yang udzur dikunci, puasa tidak perlu dicatat.",
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MerahMuda.teks(),
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(MerahMuda.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 8.dp)
             )
@@ -146,7 +146,7 @@ private fun BarisCatat(item: PastDayHabitItem, warna: Color, onToggle: (PastDayH
             .clip(bentuk)
             .background(MaterialTheme.colorScheme.background)
             .then(if (item.isCompleted) Modifier.border(1.dp, warna.copy(alpha = 0.5f), bentuk) else Modifier)
-            .toggleable(value = item.isCompleted, role = Role.Checkbox) { onToggle(item) }
+            .toggleable(value = item.isCompleted, enabled = !item.udzur, role = Role.Checkbox) { onToggle(item) }
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Box(
@@ -169,7 +169,11 @@ private fun BarisCatat(item: PastDayHabitItem, warna: Color, onToggle: (PastDayH
             modifier = Modifier.weight(1f)
         )
         Text(
-            if (item.isCompleted) "Dicatat" else "Belum dicatat",
+            when {
+                item.isCompleted -> "Dicatat"
+                item.udzur -> "Udzur"
+                else -> "Belum dicatat"
+            },
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (item.isCompleted) warna else MaterialTheme.colorScheme.onSurfaceVariant
