@@ -198,7 +198,8 @@ fun OnboardingScreen(
                     icon = Icons.Rounded.LocationOn,
                     warnaIcon = MaterialTheme.colorScheme.primary,
                     judul = "Jadwal sholat yang tepat\nuntuk kotamu",
-                    isi = "Aha memakai lokasi HP hanya untuk menghitung waktu sholat. Lokasimu tidak disimpan di server dan tidak dipakai untuk penelitian.",
+                    isi = "Aha memakai lokasi HP untuk menghitung waktu sholat. Titik lokasimu tidak dikirim ke server. " +
+                        "Bila kamu ikut penelitian, yang dicatat hanya nama kabupaten/kota, provinsi, dan negaramu.",
                     petunjuk = "Setelah ini Android akan menanyakan izin. Pilih “Saat aplikasi digunakan”.",
                     tombol = "Izinkan lokasi",
                     tombolNanti = "Nanti saja, pakai jadwal default",

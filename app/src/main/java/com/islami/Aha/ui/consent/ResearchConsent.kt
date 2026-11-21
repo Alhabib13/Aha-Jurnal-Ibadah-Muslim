@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
@@ -78,23 +79,38 @@ fun ResearchConsentContent(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Bagian(
+                    "Siapa yang bisa ikut",
+                    "• Berusia 18 tahun ke atas.\n" +
+                        "• Masuk dengan akun Google atau email. Tanpa akun, catatanmu tetap tersimpan di HP dan " +
+                        "baru dikirim setelah akunmu ditautkan."
+                )
+                Bagian(
                     "Apa yang dicatat",
                     "• Ibadah yang kamu catat (mis. sholat Subuh, dzikir pagi) dan statusnya: dikerjakan, " +
                         "tertinggal, atau udzur.\n" +
                         "• Tanggal ibadah, jam kamu mencatat, zona waktu HP, dan cara mencatat (dari notifikasi " +
                         "atau dengan membuka aplikasi).\n" +
-                        "• Mode Cuti (perempuan): pada hari Mode Cuti aktif, sholat wajib (dan puasa Ramadan) " +
-                        "dicatat \"udzur\" agar tidak terhitung tertinggal. Tanggal haid itu sendiri tidak dikirim " +
-                        "untuk penelitian, tetapi status udzur menunjukkan hari Mode Cuti.\n" +
+                        "• Sholat wajib: cara sholat (sendiri, berjamaah di rumah, atau di masjid), kapan dikerjakan " +
+                        "(tepat waktu, baru sempat mencatat, atau qadha), alasan bila tertinggal atau diqadha, dan " +
+                        "dzikir setelah sholat.\n" +
+                        "• Berapa kali centang sholat wajib dibatalkan (untuk menilai ketelitian data).\n" +
+                        "• Mode Cuti (perempuan): jam mulai halangan dan jam suci yang kamu isi, jawabanmu atas " +
+                        "pertanyaan \"Sudah sempat sholat?\", dan sholat wajib (serta puasa Ramadan) yang dicatat " +
+                        "\"udzur\" agar tidak terhitung tertinggal.\n" +
                         "• Tilawah: jumlah ayat, halaman, dan juz. Iqro: jilid dan halaman.\n" +
                         "• Dzikir: cara mencatat dan target hitungan bila kamu mengaturnya.\n" +
                         "• Selisih menit antara jam mencatat dan waktu adzan, dihitung di HP.\n" +
-                        "• Profil ibadah (laki-laki/perempuan), rentang usia, kesibukan utama, dan ibadah yang kamu centang sebagai kebiasaan di awal.\n" +
-                        "• Merek HP (untuk mengukur keandalan pengingat per merek)."
+                        "• Profil: jenis kelamin, umur, kesibukan utama, dan ibadah yang kamu centang sebagai kebiasaan di awal.\n" +
+                        "• Domisili tingkat kabupaten/kota, provinsi, dan negara. Diambil dari lokasi HP di HP-mu " +
+                        "sendiri (diperbarui seminggu sekali), atau kamu pilih sendiri bila izin lokasi tidak diberikan.\n" +
+                        "• Jenis akun (Google atau email), apakah izin lokasi dan notifikasi diberikan, dan merek HP " +
+                        "(untuk mengukur keandalan pengingat per merek)."
                 )
                 Bagian(
                     "Apa yang tidak dicatat",
-                    "• Lokasimu. Lokasi hanya dipakai untuk menghitung jadwal sholat dan tidak dikirim untuk penelitian.\n" +
+                    "• Titik lokasi (koordinat) dan alamatmu. Koordinat hanya dipakai di HP untuk jadwal sholat " +
+                        "dan menentukan kabupaten/kota; tidak pernah dikirim.\n" +
+                        "• Nama dan email tidak disertakan dalam data penelitian.\n" +
                         "• Aktivitas di luar aplikasi Aha."
                 )
                 Bagian(
@@ -105,9 +121,8 @@ fun ResearchConsentContent(
                 )
                 Bagian(
                     "Di mana disimpan",
-                    "Di Google Firebase. Tanpa masuk akun pun catatan dikirim dengan ID acak (tanpa nama " +
-                        "atau email). Bila kamu kemudian mendaftar akun, ID itu dipertahankan. Bila kamu " +
-                        "setuju, catatan yang sudah ada di HP ikut dikirim."
+                    "Di Google Firebase, dengan ID akun acak (tanpa nama atau email). Bila kamu setuju, " +
+                        "catatan yang sudah ada di HP ikut dikirim setelah akunmu masuk."
                 )
                 Bagian(
                     "Hakmu",
@@ -143,11 +158,14 @@ fun ResearchConsentContent(
                     Poin(
                         Icons.Rounded.Checklist,
                         "Yang dicatat:",
-                        " ibadah yang kamu catat beserta tanggal, jam, dan caranya; hari Mode Cuti; " +
-                            "profil singkat (jenis kelamin, usia, kesibukan); merek HP"
+                        " ibadah yang kamu catat beserta tanggal, jam, cara sholat, dan alasan tertinggal; " +
+                            "jam mulai & selesai Mode Cuti; profil singkat (jenis kelamin, umur, kesibukan, " +
+                            "kabupaten/kota); jumlah centang yang dibatalkan; merek HP"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Poin(Icons.Rounded.Insights, "Untuk:", " penelitian skripsi agar pengingat lebih pas dengan kebiasaanmu")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Poin(Icons.Rounded.Person, "Syarat:", " usia 18 tahun ke atas dan masuk dengan akun Google atau email")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Poin(Icons.Rounded.Shield, "Tidak dijual", " dan tidak dipakai untuk iklan")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
