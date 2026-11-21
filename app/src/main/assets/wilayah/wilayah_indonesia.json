@@ -1,0 +1,23 @@
+{
+  "_catatan": "CONTOH SAJA, BUKAN DATA RESMI. Isi file ini hanya beberapa baris contoh untuk membangun dan menguji alur pilih provinsi lalu kab/kota. Ganti SELURUH isi file ini dengan daftar resmi (BPS/Kemendagri) setelah variabel domisili disetujui dosen dan izin unduh data resminya diperoleh, lalu ubah 'contoh' menjadi false dan isi 'sumber'. Format: provinsi[].nama, provinsi[].kabkota[] (nama lengkap dengan 'Kabupaten '/'Kota ').",
+  "contoh": true,
+  "sumber": "contoh buatan pengembang, bukan data resmi",
+  "provinsi": [
+    {
+      "nama": "Jawa Timur",
+      "kabkota": ["Kabupaten Kediri", "Kota Kediri", "Kabupaten Malang", "Kota Malang", "Kota Surabaya"]
+    },
+    {
+      "nama": "Jawa Tengah",
+      "kabkota": ["Kabupaten Kudus", "Kota Semarang"]
+    },
+    {
+      "nama": "DKI Jakarta",
+      "kabkota": ["Kota Administrasi Jakarta Pusat", "Kota Administrasi Jakarta Selatan"]
+    },
+    {
+      "nama": "Daerah Istimewa Yogyakarta",
+      "kabkota": ["Kabupaten Sleman", "Kota Yogyakarta"]
+    }
+  ]
+}

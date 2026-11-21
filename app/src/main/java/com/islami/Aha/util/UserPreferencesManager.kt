@@ -25,6 +25,18 @@ enum class AgeRange(val code: String, val label: String) {
         /** Kode lama sebelum v1.2.0 ("<13", "13-17", "18+"): hanya "<13" yang pasti masuk rentang baru. */
         fun fromCode(code: String?): AgeRange? =
             entries.firstOrNull { it.code == code } ?: if (code == "<13") UNDER_15 else null
+
+        /**
+         * Paket 3: rentang dari umur angka, hanya untuk meta/profile.rentangUsia (penguncian jenis
+         * kelamin dan pemulihan di HP baru). Profil penelitian memakai umur angka.
+         */
+        fun dariUmur(umur: Int): AgeRange = when {
+            umur < 15 -> UNDER_15
+            umur <= 18 -> AGE_15_18
+            umur <= 25 -> AGE_19_25
+            umur <= 35 -> AGE_26_35
+            else -> OVER_35
+        }
     }
 }
 
@@ -47,6 +59,7 @@ object UserPreferencesManager {
     private const val KEY_HAIDH_DATES = "haidh_dates"
     private const val KEY_SEEN_PROMPT = "seen_gender_prompt"
     private const val KEY_AGE_RANGE = "age_range"
+    private const val KEY_UMUR = "umur"
     private const val KEY_GUARDIAN_OK = "guardian_ok"
     private const val KEY_STATUS_AKTIVITAS = "status_aktivitas"
     private const val KEY_PILIHAN_AWAL = "pilihan_awal"
@@ -75,6 +88,10 @@ object UserPreferencesManager {
     
     private val _ageRange = MutableStateFlow<AgeRange?>(null)
     val ageRange: StateFlow<AgeRange?> = _ageRange.asStateFlow()
+
+    /** Paket 3: umur dalam tahun (null = belum diisi; pengguna lama hanya punya [ageRange]). */
+    private val _umur = MutableStateFlow<Int?>(null)
+    val umur: StateFlow<Int?> = _umur.asStateFlow()
 
     /** Pengguna di bawah 18 tahun menyatakan orang tua/wali sudah mengizinkan. */
     private val _guardianOk = MutableStateFlow(false)
@@ -117,6 +134,7 @@ object UserPreferencesManager {
         _hasSeenOnboarding.value = sharedPreferences.getBoolean("seen_onboarding", false)
         _haidhDates.value = sharedPreferences.getStringSet(KEY_HAIDH_DATES, emptySet()) ?: emptySet()
         _ageRange.value = AgeRange.fromCode(sharedPreferences.getString(KEY_AGE_RANGE, null))
+        _umur.value = sharedPreferences.getInt(KEY_UMUR, -1).takeIf { it >= 0 }
         _genderDikonfirmasi.value = sharedPreferences.getBoolean(KEY_GENDER_DIKONFIRMASI, false)
         _genderBelumTerkirim.value = sharedPreferences.getBoolean(KEY_GENDER_BELUM_TERKIRIM, false)
         _guardianOk.value = sharedPreferences.getBoolean(KEY_GUARDIAN_OK, false)
@@ -190,6 +208,19 @@ object UserPreferencesManager {
         _ageRange.value = range
         _guardianOk.value = range.isMinor && guardianOk
         prefs?.edit()?.putString(KEY_AGE_RANGE, range.code)?.putBoolean(KEY_GUARDIAN_OK, _guardianOk.value)?.apply()
+    }
+
+    /**
+     * Paket 3: umur angka. Rentang lama ikut diisi dari umur (meta/profile.rentangUsia tetap dipakai
+     * untuk penguncian jenis kelamin). [guardianOk] hanya berarti untuk umur di bawah 18.
+     */
+    fun setUmur(umur: Int, guardianOk: Boolean) {
+        val range = AgeRange.dariUmur(umur)
+        _umur.value = umur
+        _ageRange.value = range
+        _guardianOk.value = umur < 18 && guardianOk
+        prefs?.edit()?.putInt(KEY_UMUR, umur)?.putString(KEY_AGE_RANGE, range.code)
+            ?.putBoolean(KEY_GUARDIAN_OK, _guardianOk.value)?.apply()
     }
 
     fun setStatusAktivitas(status: StatusAktivitas) {
@@ -296,6 +327,7 @@ object UserPreferencesManager {
         _haidhDates.value = emptySet()
         _hasSeenPrompt.value = false
         _ageRange.value = null
+        _umur.value = null
         _guardianOk.value = false
         _statusAktivitas.value = null
         _pilihanAwal.value = null
@@ -305,6 +337,7 @@ object UserPreferencesManager {
             remove(KEY_GENDER_DIKONFIRMASI)
             remove(KEY_GENDER_BELUM_TERKIRIM)
             remove(KEY_AGE_RANGE)
+            remove(KEY_UMUR)
             remove(KEY_STATUS_AKTIVITAS)
             remove(KEY_PILIHAN_AWAL)
             remove(KEY_GUARDIAN_OK)

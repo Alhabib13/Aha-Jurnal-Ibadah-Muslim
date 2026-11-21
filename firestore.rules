@@ -117,8 +117,36 @@ service cloud.firestore {
   // persis dengan com.islami.Aha.data.research.ResearchSchema.
   // ===================================================================
 
+  // Kunci wajib profil penelitian. Paket 3: rentang_umur tidak lagi wajib (umur angka menggantikannya;
+  // versi lama tetap mengirimnya).
   function profilFields() {
-    return ["jenis_kelamin", "rentang_umur", "status_aktivitas", "tanggal_mulai", "pilihan_awal"];
+    return ["jenis_kelamin", "status_aktivitas", "tanggal_mulai", "pilihan_awal"];
+  }
+
+  // Paket 3 (semua opsional; versi lama tidak mengirimnya). Sama dengan ResearchSchema.Profil.
+  //   umur: angka tahun, peserta minimal 18 (di bawah 18 tidak ditawari ikut penelitian).
+  //   domisili_kabkota / provinsi / negara: nama wilayah (reverse geocoding di HP atau pilih manual),
+  //     tanpa koordinat. sumber_domisili: gps / manual.
+  //   izin_lokasi / izin_notifikasi: boolean. status_login: google / email / anonim.
+  function profilFieldsPaket3() {
+    return ["rentang_umur", "umur", "domisili_kabkota", "provinsi", "negara", "sumber_domisili",
+            "izin_lokasi", "izin_notifikasi", "status_login"];
+  }
+
+  function namaWilayahSah(data, kunci) {
+    return !(kunci in data) || data[kunci] == null
+        || (data[kunci] is string && data[kunci].size() >= 1 && data[kunci].size() <= 100);
+  }
+
+  function validProfilPaket3(data) {
+    return (!("umur" in data) || (data.umur is int && data.umur >= 18 && data.umur <= 120))
+        && namaWilayahSah(data, "domisili_kabkota")
+        && namaWilayahSah(data, "provinsi")
+        && namaWilayahSah(data, "negara")
+        && (!("sumber_domisili" in data) || data.sumber_domisili in ["gps", "manual"])
+        && (!("izin_lokasi" in data) || data.izin_lokasi is bool)
+        && (!("izin_notifikasi" in data) || data.izin_notifikasi is bool)
+        && (!("status_login" in data) || data.status_login in ["google", "email", "anonim"]);
   }
 
   // Snapshot ibadah yang dicentang di onboarding. null = tidak menjawab, [] = belum ada yang rutin.
@@ -140,8 +168,9 @@ service cloud.firestore {
   //     data; opsional, versi lama tidak mengirimnya).
   function validDokumenUser(data) {
     return data.keys().hasOnly(profilFields().concat(["manufaktur", "kode_responden", "disetujui_pada", "ditarik_pada",
-                                                      "jumlah_dibatalkan"]))
+                                                      "jumlah_dibatalkan"]).concat(profilFieldsPaket3()))
         && validProfilPenelitian(data)
+        && validProfilPaket3(data)
         && (!("manufaktur" in data)
             || (data.manufaktur is string && data.manufaktur.size() >= 1 && data.manufaktur.size() <= 64))
         && (!("kode_responden" in data)
@@ -184,7 +213,7 @@ service cloud.firestore {
   function validProfilPenelitian(data) {
     return data.keys().hasAll(profilFields())
         && data.jenis_kelamin in ["laki_laki", "perempuan"]
-        && (data.rentang_umur == null
+        && (data.get("rentang_umur", null) == null
             || data.rentang_umur in ["<15", "15-18", "19-25", "26-35", ">35"])
         && (data.status_aktivitas == null
             || data.status_aktivitas in ["pelajar", "mahasiswa", "pekerja", "lainnya"])
@@ -328,12 +357,17 @@ service cloud.firestore {
 
   // jadwal_tidak_tersedia (A3, opsional): hanya boleh ada dengan nilai true, pada sholat wajib /
   // dzikir yang dikerjakan dan selisih adzannya null (tidak ada jadwal sama sekali saat mencatat).
+  // Paket 3 (koreksi Paket 2): juga pada udzur Mode Cuti (sholat wajib / puasa Ramadan) yang batas
+  // waktunya memakai jam bawaan aplikasi.
   function validJadwalTidakTersedia(data) {
     return !("jadwal_tidak_tersedia" in data)
         || (data.jadwal_tidak_tersedia == true
-            && data.jenis_ibadah in ["sholat_wajib", "dzikir"]
-            && data.status == "dikerjakan"
-            && data.selisih_menit_dari_adzan == null);
+            && ((data.jenis_ibadah in ["sholat_wajib", "dzikir"]
+                 && data.status == "dikerjakan"
+                 && data.selisih_menit_dari_adzan == null)
+                || (data.status == "udzur"
+                    && data.jenis_ibadah in ["sholat_wajib", "puasa"]
+                    && data.sumber_pencatatan in ["otomatis_mode_cuti", "konfirmasi_mode_cuti"])));
   }
 
   // Paket 1 (opsional; hanya dikirim bila terisi, versi lama tidak mengirimnya). Sama dengan
@@ -497,7 +531,9 @@ service cloud.firestore {
   function validPeriodeCuti(docId, data) {
     let kunci = ["mode_cuti_mulai", "mode_cuti_selesai", "offset_waktu"];
     let batas = request.time + duration.value(5, "m");
-    return data.keys().hasOnly(kunci) && data.keys().hasAll(kunci)
+    // jadwal_tidak_tersedia (opsional, hanya true): jam mulai / suci dibandingkan dengan jam bawaan.
+    return data.keys().hasOnly(kunci.concat(["jadwal_tidak_tersedia"])) && data.keys().hasAll(kunci)
+        && (!("jadwal_tidak_tersedia" in data) || data.jadwal_tidak_tersedia == true)
         && data.mode_cuti_mulai is timestamp
         && data.mode_cuti_mulai <= batas
         && docId == "cuti-" + string(data.mode_cuti_mulai.toMillis())

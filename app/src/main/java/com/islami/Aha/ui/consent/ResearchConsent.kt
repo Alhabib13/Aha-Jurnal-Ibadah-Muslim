@@ -52,17 +52,13 @@ import androidx.compose.ui.window.DialogProperties
  */
 @Composable
 fun ResearchConsentContent(
-    /** Setuju, dengan kode responden yang diketik (null bila dikosongkan). */
-    onAccept: (kodeResponden: String?) -> Unit,
+    /** Setuju. Paket 3: kode responden tidak lagi ditanyakan. */
+    onAccept: () -> Unit,
     onDecline: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var lengkap by rememberSaveable { mutableStateOf(false) }
-    var kode by rememberSaveable { mutableStateOf("") }
-    // Kolom opsional: kosong boleh; terisi harus 4-20 huruf/angka/tanda hubung.
-    val kodeTakSah = kode.isNotBlank() &&
-        com.islami.Aha.data.research.ResearchSchema.Profil.normalisasiKodeResponden(kode) == null
     Column(modifier = modifier.fillMaxSize()) {
         if (lengkap) {
             Row(
@@ -94,7 +90,7 @@ fun ResearchConsentContent(
                         "• Dzikir: cara mencatat dan target hitungan bila kamu mengaturnya.\n" +
                         "• Selisih menit antara jam mencatat dan waktu adzan, dihitung di HP.\n" +
                         "• Profil ibadah (laki-laki/perempuan), rentang usia, kesibukan utama, dan ibadah yang kamu centang sebagai kebiasaan di awal.\n" +
-                        "• Merek HP (untuk mengukur keandalan pengingat per merek) dan kode responden bila kamu mengisinya."
+                        "• Merek HP (untuk mengukur keandalan pengingat per merek)."
                 )
                 Bagian(
                     "Apa yang tidak dicatat",
@@ -148,7 +144,7 @@ fun ResearchConsentContent(
                         Icons.Rounded.Checklist,
                         "Yang dicatat:",
                         " ibadah yang kamu catat beserta tanggal, jam, dan caranya; hari Mode Cuti; " +
-                            "profil singkat (jenis kelamin, usia, kesibukan); merek HP; kode responden bila diisi"
+                            "profil singkat (jenis kelamin, usia, kesibukan); merek HP"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Poin(Icons.Rounded.Insights, "Untuk:", " penelitian skripsi agar pengingat lebih pas dengan kebiasaanmu")
@@ -161,20 +157,6 @@ fun ResearchConsentContent(
                     Text("Baca penjelasan lengkap", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
                 }
-                androidx.compose.material3.OutlinedTextField(
-                    value = kode,
-                    onValueChange = { kode = it.take(40) },  // spasi dibuang saat dibakukan; panjang 4-20 dicek sesudahnya
-                    label = { Text("Kode responden (kalau kamu diberi kode oleh peneliti)") },
-                    supportingText = {
-                        Text(
-                            if (kodeTakSah) "4-20 huruf, angka, atau tanda hubung."
-                            else "Boleh dikosongkan. Aplikasi tetap bisa dipakai seperti biasa."
-                        )
-                    },
-                    isError = kodeTakSah,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
         Column(
@@ -190,8 +172,7 @@ fun ResearchConsentContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(
-                onClick = { onAccept(com.islami.Aha.data.research.ResearchSchema.Profil.normalisasiKodeResponden(kode)) },
-                enabled = !kodeTakSah,
+                onClick = onAccept,
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -236,7 +217,7 @@ private fun Bagian(judul: String, isi: String) {
 /** Layar penuh untuk pengguna yang belum memutuskan (mis. pembaruan dari v1.1.1). Tidak bisa ditutup tanpa memilih. */
 @Composable
 fun ResearchConsentDialog(
-    onAccept: (kodeResponden: String?) -> Unit,
+    onAccept: () -> Unit,
     onDecline: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit
 ) {

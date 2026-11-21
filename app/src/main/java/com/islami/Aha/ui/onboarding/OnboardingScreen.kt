@@ -1,5 +1,6 @@
 package com.islami.Aha.ui.onboarding
 
+import com.islami.Aha.ui.domisili.PilihDomisili
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -116,8 +117,13 @@ fun OnboardingScreen(
         }
     }
 
+    // Langkah domisili manual (di halaman Lokasi): peserta penelitian yang tidak memberi izin lokasi.
+    var tahapDomisili by rememberSaveable { mutableStateOf(false) }
+
     fun lanjut() {
-        val berikut = halaman + 1
+        var berikut = halaman + 1
+        // Paket 3: di bawah 18 tahun tidak ditawari ikut penelitian (keputusannya tidak dicatat).
+        if (berikut == HAL_PERSETUJUAN && !viewModel.bolehIkutPenelitian()) berikut++
         when {
             berikut >= JUMLAH_HAL -> selesai()
             berikut == HAL_NOTIFIKASI && !butuhIzinNotifikasi -> {
@@ -132,7 +138,13 @@ fun OnboardingScreen(
         if (NotificationScheduler.canScheduleExactAlarms(context)) selesai() else tahapAlarm = true
     }
 
-    val izinLokasi = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { lanjut() }
+    /** Setelah langkah izin lokasi: peserta tanpa izin lokasi memilih domisili manual dulu. */
+    fun setelahIzinLokasi() {
+        if (viewModel.perluPilihDomisili(com.islami.Aha.util.LocationHelper.hasLocationPermission(context))) tahapDomisili = true
+        else lanjut()
+    }
+
+    val izinLokasi = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { setelahIzinLokasi() }
     val izinNotifikasi = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { setelahIzinNotifikasi() }
     // Pengaturan sistem tidak mengembalikan hasil; apa pun pilihannya, lanjut ke akhir.
     val izinAlarm = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { selesai() }
@@ -156,12 +168,12 @@ fun OnboardingScreen(
                 )
             }
             HAL_USIA -> Kerangka(halaman) {
-                PilihUsia(onLanjut = { usia, izinWali, status -> viewModel.simpanUsia(usia, izinWali, status); lanjut() })
+                PilihUsia(onLanjut = { umur, izinWali, status -> viewModel.simpanUsia(umur, izinWali, status); lanjut() })
             }
             HAL_PERSETUJUAN -> Kerangka(halaman) {
                 ResearchConsentContent(
-                    onAccept = { kode -> viewModel.simpanPersetujuan(true, kode); lanjut() },
-                    onDecline = { viewModel.simpanPersetujuan(false, null); lanjut() },
+                    onAccept = { viewModel.simpanPersetujuan(true); lanjut() },
+                    onDecline = { viewModel.simpanPersetujuan(false); lanjut() },
                     onOpenPrivacyPolicy = {
                         context.startActivity(
                             Intent(context, LegalDocumentActivity::class.java)
@@ -176,7 +188,12 @@ fun OnboardingScreen(
                     onBelumAda = { viewModel.simpanPilihanAwal(emptySet()); lanjut() }
                 )
             }
-            HAL_LOKASI -> Kerangka(halaman) {
+            HAL_LOKASI -> if (tahapDomisili) Kerangka(halaman) {
+                PilihDomisili(
+                    onPilih = { prov, kab -> viewModel.simpanDomisili(prov, kab); lanjut() },
+                    onLewati = { lanjut() }
+                )
+            } else Kerangka(halaman) {
                 LayarIzin(
                     icon = Icons.Rounded.LocationOn,
                     warnaIcon = MaterialTheme.colorScheme.primary,
@@ -188,7 +205,7 @@ fun OnboardingScreen(
                     onIzinkan = {
                         izinLokasi.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
-                    onNanti = { lanjut() }
+                    onNanti = { setelahIzinLokasi() }
                 )
             }
             HAL_NOTIFIKASI -> if (tahapPanduan) Kerangka(halaman) {
@@ -545,11 +562,20 @@ internal fun ColumnScope.KonfirmasiProfilIbadah(awal: GenderProfile, onBenar: (G
     }
 }
 
+/**
+ * Paket 3: umur diisi angka (menggantikan pilihan rentang). [umurAwal] / [statusAwal]: isian yang sudah
+ * ada (mis. kartu "Lengkapi profil" untuk pengguna lama yang baru punya kesibukan).
+ */
 @Composable
-internal fun ColumnScope.PilihUsia(onLanjut: (AgeRange, Boolean, StatusAktivitas) -> Unit) {
-    var pilihan by rememberSaveable { mutableStateOf<AgeRange?>(null) }
+internal fun ColumnScope.PilihUsia(
+    umurAwal: Int? = null,
+    statusAwal: StatusAktivitas? = null,
+    onLanjut: (umur: Int, izinWali: Boolean, status: StatusAktivitas) -> Unit
+) {
+    var teksUmur by rememberSaveable { mutableStateOf(umurAwal?.toString().orEmpty()) }
+    val umur = com.islami.Aha.data.research.ResearchSchema.Profil.parseUmur(teksUmur)
     var izinWali by rememberSaveable { mutableStateOf(false) }
-    var status by rememberSaveable { mutableStateOf<StatusAktivitas?>(null) }
+    var status by rememberSaveable { mutableStateOf(statusAwal) }
     Column(
         modifier = Modifier
             .weight(1f)
@@ -557,18 +583,30 @@ internal fun ColumnScope.PilihUsia(onLanjut: (AgeRange, Boolean, StatusAktivitas
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Usia dan kesibukanmu", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Umur dan kesibukanmu", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
         Text(
-            "Cukup rentangnya saja. Kami tidak meminta tanggal lahir.",
+            "Cukup umur dalam tahun. Kami tidak meminta tanggal lahir.",
             fontSize = 15.sp,
             lineHeight = 23.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
-        AgeRange.entries.forEach { usia ->
-            BarisPilihan(usia.label, pilihan == usia) { pilihan = usia }
-        }
-        if (pilihan?.isMinor == true) {
+        androidx.compose.material3.OutlinedTextField(
+            value = teksUmur,
+            onValueChange = { baru -> teksUmur = baru.filter(Char::isDigit).take(3) },
+            label = { Text("Umur") },
+            suffix = { Text("tahun") },
+            isError = teksUmur.isNotEmpty() && umur == null,
+            supportingText = if (teksUmur.isNotEmpty() && umur == null) {
+                { Text("Isi umur antara ${com.islami.Aha.data.research.ResearchSchema.Profil.UMUR_MIN} dan ${com.islami.Aha.data.research.ResearchSchema.Profil.UMUR_MAKS} tahun.") }
+            } else null,
+            singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (umur != null && umur < com.islami.Aha.data.research.ResearchSchema.Profil.UMUR_MIN_PENELITIAN) {
             Row(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier
@@ -580,7 +618,7 @@ internal fun ColumnScope.PilihUsia(onLanjut: (AgeRange, Boolean, StatusAktivitas
             ) {
                 Checkbox(checked = izinWali, onCheckedChange = { izinWali = it })
                 Text(
-                    "Bila usiaku di bawah 18 tahun: orang tua atau waliku sudah mengizinkan aku memakai aplikasi ini dan ikut penelitiannya.",
+                    "Orang tua atau waliku sudah mengizinkan aku memakai aplikasi ini.",
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
                     modifier = Modifier.padding(top = 12.dp, end = 8.dp)
@@ -597,11 +635,11 @@ internal fun ColumnScope.PilihUsia(onLanjut: (AgeRange, Boolean, StatusAktivitas
         TombolUtama(
             "Lanjut",
             onClick = {
-                val usia = pilihan
+                val u = umur
                 val kesibukan = status
-                if (usia != null && kesibukan != null) onLanjut(usia, izinWali, kesibukan)
+                if (u != null && kesibukan != null) onLanjut(u, izinWali, kesibukan)
             },
-            enabled = pilihan != null && status != null
+            enabled = umur != null && status != null
         )
     }
 }

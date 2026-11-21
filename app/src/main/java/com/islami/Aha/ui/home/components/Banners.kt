@@ -109,6 +109,42 @@ fun SyncStatusBanner(message: String) {
 }
 
 /**
+ * Paket 3: ikut penelitian tanpa akun Google/email (tamu / anonim). Catatannya menunggu di HP sampai
+ * akun ditautkan (login Google / daftar email menautkan akun anonim, UID tetap).
+ */
+@Composable
+fun TautkanAkunBanner(onTautkan: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = Gold, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Tautkan akun untuk ikut penelitian", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "Penelitian hanya untuk akun Google atau email. Catatanmu tetap di HP dan dikirim setelah akun ditautkan.",
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 30.dp, end = 6.dp)
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onTautkan) {
+                    Text("Tautkan akun", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Emerald)
+                }
+            }
+        }
+    }
+}
+
+/**
  * Ajakan untuk pengguna yang ikut penelitian tetapi belum mengisi usia/kesibukan
  * (mis. masuk lewat "Sudah punya akun? Masuk" sehingga melewati onboarding).
  */
@@ -129,8 +165,8 @@ fun LengkapiProfilBanner(onLengkapi: () -> Unit, onNanti: () -> Unit, konfirmasi
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                if (konfirmasiGender) "Pastikan profil ibadahmu benar sebelum dikunci, lalu dua pertanyaan singkat: rentang usia dan kesibukan."
-                else "Dua pertanyaan singkat: rentang usia dan kesibukan. Membantu penelitian memahami siapa saja pengguna Aha.",
+                if (konfirmasiGender) "Pastikan profil ibadahmu benar sebelum dikunci, lalu beberapa pertanyaan singkat: umur dan kesibukan."
+                else "Beberapa pertanyaan singkat: umur, kesibukan, dan kab/kota tempat tinggal. Membantu penelitian memahami siapa saja pengguna Aha.",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -87,15 +87,18 @@ class HomeViewModel @Inject constructor(
         fun perluLengkapiProfil(
             genderKosong: Boolean,
             setujuPenelitian: Boolean?,
-            usia: com.islami.Aha.util.AgeRange?,
+            /** Paket 3: umur angka (pengguna lama yang baru punya rentang ditanya lagi). */
+            umur: Int?,
             status: com.islami.Aha.util.StatusAktivitas?,
             hariIni: Long,
             ditundaSampai: Long,
-            perluKonfirmasiGender: Boolean = false
+            perluKonfirmasiGender: Boolean = false,
+            /** Paket 3: peserta tanpa domisili dan tanpa izin lokasi -> pilih manual. */
+            domisiliKosong: Boolean = false
         ): Boolean = hariIni >= ditundaSampai && (
             // Pengguna dari v1.1.1: jenis kelamin ditegaskan sekali sebelum dikunci.
             perluKonfirmasiGender ||
-                (setujuPenelitian == true && (genderKosong || usia == null || status == null))
+                (setujuPenelitian == true && (genderKosong || umur == null || status == null || domisiliKosong))
             )
 
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
@@ -165,16 +168,18 @@ class HomeViewModel @Inject constructor(
         loadHabits()
         observeResearchIbadah()
         launchSafely("leburDzikirSetelahSholat") { dzikirHabitRepository.leburDzikirSetelahSholat() }
-        _uiState.update { it.copy(showResearchNotice = !researchLogRepository.hasDecidedConsent()) }
+        _uiState.update { it.copy(showResearchNotice = tawarkanPenelitian()) }
         startPeriodicHomeUpdates()
+        perbaruiDomisiliGps()
         loadDailyIslamicContent()
         
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
                 UserPreferencesManager.ageRange,
+                UserPreferencesManager.umur,
                 UserPreferencesManager.statusAktivitas,
                 UserPreferencesManager.gender
-            ) { _, _, _ -> }.collect { hitungLengkapiProfil() }
+            ) { _, _, _, _ -> }.collect { hitungLengkapiProfil() }
         }
 
         // Mode Cuti per jam (Paket 2) -> baris "udzur" per waktu sholat: disamakan setiap status Mode Cuti,
@@ -992,23 +997,40 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    /** Keputusan atas persetujuan penelitian (Setuju / Tidak). Fitur tetap berjalan apa pun pilihannya. */
-    fun decideResearchConsent(setuju: Boolean, kodeResponden: String? = null) {
-        researchLogRepository.setResearchConsent(setuju, kodeResponden)
-        _uiState.update { it.copy(showResearchNotice = false) }
+    /**
+     * Layar persetujuan penelitian ditampilkan? Belum memutuskan DAN umurnya boleh ikut (Paket 3: di bawah
+     * 18 tahun aplikasi tetap bisa dipakai, tetapi tidak ditawari ikut penelitian).
+     */
+    private fun tawarkanPenelitian(): Boolean =
+        !researchLogRepository.hasDecidedConsent() && researchLogRepository.umurBolehIkutPenelitian()
+
+    /**
+     * Keputusan atas persetujuan penelitian (Setuju / Tidak). Fitur tetap berjalan apa pun pilihannya.
+     * Paket 3: setuju tanpa akun Google/email -> diminta menautkan akun dulu (catatan menunggu di HP).
+     */
+    fun decideResearchConsent(setuju: Boolean) {
+        researchLogRepository.setResearchConsent(setuju)
+        _uiState.update {
+            it.copy(showResearchNotice = false, tampilTautkanAkun = setuju && !researchLogRepository.akunBolehIkutPenelitian())
+        }
         hitungLengkapiProfil()
     }
 
+    fun tutupTautkanAkun() = _uiState.update { it.copy(tampilTautkanAkun = false) }
+
     private fun hitungLengkapiProfil() {
         val genderKosong = UserPreferencesManager.gender.value == GenderProfile.UNSPECIFIED
+        val setuju = researchLogRepository.researchConsent()
+        val domisiliKosong = perluPilihDomisili()
         val tampil = perluLengkapiProfil(
             genderKosong = genderKosong,
-            setujuPenelitian = researchLogRepository.researchConsent(),
-            usia = UserPreferencesManager.ageRange.value,
+            setujuPenelitian = setuju,
+            umur = UserPreferencesManager.umur.value,
             status = UserPreferencesManager.statusAktivitas.value,
             hariIni = java.time.LocalDate.now().toEpochDay(),
             ditundaSampai = sharedPreferences.getLong(KEY_LENGKAPI_PROFIL_DITUNDA, 0L),
-            perluKonfirmasiGender = UserPreferencesManager.perluKonfirmasiGender
+            perluKonfirmasiGender = UserPreferencesManager.perluKonfirmasiGender,
+            domisiliKosong = domisiliKosong
         )
         val konfirmasi = UserPreferencesManager.gender.value.takeIf { UserPreferencesManager.perluKonfirmasiGender }
         _uiState.update {
@@ -1016,9 +1038,31 @@ class HomeViewModel @Inject constructor(
                 tampilLengkapiProfil = tampil,
                 konfirmasiGender = konfirmasi,
                 pilihGender = genderKosong,
-                usiaLengkap = UserPreferencesManager.ageRange.value != null &&
-                    UserPreferencesManager.statusAktivitas.value != null
+                usiaLengkap = UserPreferencesManager.umur.value != null &&
+                    UserPreferencesManager.statusAktivitas.value != null,
+                perluPilihDomisili = domisiliKosong,
+                perluTautkanAkun = setuju == true && !researchLogRepository.akunBolehIkutPenelitian()
             )
+        }
+    }
+
+    /** Peserta penelitian tanpa domisili dan tanpa izin lokasi: pilih provinsi lalu kab/kota. */
+    private fun perluPilihDomisili(): Boolean =
+        researchLogRepository.researchConsent() == true &&
+            researchLogRepository.domisili.baca() == null &&
+            !LocationHelper.hasLocationPermission(context)
+
+    /** Paket 3: domisili dari pilihan manual (izin lokasi ditolak). */
+    fun simpanDomisiliManual(provinsi: String, kabkota: String) {
+        researchLogRepository.simpanDomisiliManual(provinsi, kabkota)
+        hitungLengkapiProfil()
+    }
+
+    /** Paket 3: domisili dari lokasi terakhir HP, paling sering seminggu sekali (hanya peserta). */
+    private fun perbaruiDomisiliGps() {
+        launchSafely("perbaruiDomisiliGps") {
+            researchLogRepository.perbaruiDomisiliGps()
+            hitungLengkapiProfil()
         }
     }
 
@@ -1028,15 +1072,20 @@ class HomeViewModel @Inject constructor(
      * tersimpan di server, aturan Firestore ikut mengunci jenis kelaminnya.
      */
     fun simpanLengkapiProfil(
-        usia: com.islami.Aha.util.AgeRange,
+        umur: Int,
         izinWali: Boolean,
         status: com.islami.Aha.util.StatusAktivitas,
         gender: GenderProfile? = null
     ) {
         val login = authRepository.currentUser != null
         if (gender != null) UserPreferencesManager.konfirmasiGender(gender, belumTerkirim = login)
-        UserPreferencesManager.setAgeRange(usia, izinWali)
+        UserPreferencesManager.setUmur(umur, izinWali)
         UserPreferencesManager.setStatusAktivitas(status)
+        // Paket 3: peserta yang ternyata di bawah 18 tahun berhenti ikut (penarikan dicatat di server).
+        if (!researchLogRepository.umurBolehIkutPenelitian() && researchLogRepository.researchConsent() == true) {
+            researchLogRepository.setResearchConsent(false)
+            showSnackbar("Penelitian hanya untuk usia 18 tahun ke atas. Aplikasi tetap bisa dipakai seperti biasa.")
+        }
         selesaiSimpanProfil(login)
     }
 
@@ -1304,7 +1353,7 @@ class HomeViewModel @Inject constructor(
 
     fun mulaiModeCuti(mulaiMs: Long) {
         _uiState.update { it.copy(dialogModeCuti = null) }
-        val p = researchLogRepository.periodeCuti.mulai(mulaiMs)
+        val p = researchLogRepository.mulaiPeriodeCuti(mulaiMs)
         if (p == null) {
             showSnackbar("Jam mulai tidak bisa dipakai (tumpang tindih dengan periode sebelumnya)")
             return
@@ -1320,7 +1369,7 @@ class HomeViewModel @Inject constructor(
 
     fun selesaiModeCuti(suciMs: Long) {
         _uiState.update { it.copy(dialogModeCuti = null) }
-        val p = researchLogRepository.periodeCuti.selesai(suciMs)
+        val p = researchLogRepository.selesaiPeriodeCuti(suciMs)
         if (p == null) {
             showSnackbar("Jam suci harus setelah jam mulai halangan")
             return
@@ -1620,6 +1669,7 @@ class HomeViewModel @Inject constructor(
                     try {
                         syncPrayerTimesByLocation(result.latitude, result.longitude)
                     } finally {
+                        perbaruiDomisiliGps()
                         _uiState.update { current ->
                             current.copy(
                                 location = result.cityName,
@@ -1756,7 +1806,7 @@ class HomeViewModel @Inject constructor(
             launchSafely("syncCloudDataOnLogin") {
                 handleAccountBoundaryBeforeSync()
                 // Keputusan penelitian milik akun sebelumnya sudah dihapus saat logout: tanya lagi.
-                _uiState.update { it.copy(showResearchNotice = !researchLogRepository.hasDecidedConsent()) }
+                _uiState.update { it.copy(showResearchNotice = tawarkanPenelitian()) }
                 val syncStatuses = listOf(
                     sunnahHabitSharedViewModel.syncFromCloudIfLoggedInAwait(),
                     completionSyncRepository.restoreFromCloud(),

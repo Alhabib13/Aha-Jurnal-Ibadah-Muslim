@@ -140,6 +140,8 @@ describe("users/{uid}/periode_cuti (Paket 2)", () => {
     await assertFails(tulis(periode({ offset_waktu: "WIB" })));
     await assertFails(tulis({ mode_cuti_mulai: Timestamp.fromMillis(MULAI_MS), offset_waktu: "+07:00" }));
     await assertFails(tulis(periode({ lokasi: "x" })));
+    await assertFails(tulis(periode({ jadwal_tidak_tersedia: false })));
+    await assertSucceeds(tulis(periode({ jadwal_tidak_tersedia: true })));
   });
 
   test("bukan peserta aktif / bukan pemilik ditolak", async () => {
@@ -179,8 +181,46 @@ describe("users/{uid}: profil penelitian", () => {
 
   test("kunci opsional tetap wajib ada (boleh bernilai null)", () => {
     const p = profil();
-    delete p.rentang_umur;
+    delete p.status_aktivitas;
     return assertFails(setDoc(doc(db(ALICE), "users", ALICE), p));
+  });
+
+  test("Paket 3: rentang_umur tidak lagi wajib; umur angka >= 18", async () => {
+    const ref = doc(db(ALICE), "users", ALICE);
+    const p = profil({ umur: 21 });
+    delete p.rentang_umur;
+    await assertSucceeds(setDoc(ref, p));
+    await env.clearFirestore();
+    await assertFails(setDoc(ref, profil({ umur: 17 })));
+    await assertFails(setDoc(ref, profil({ umur: 121 })));
+    await assertFails(setDoc(ref, profil({ umur: 21.5 })));
+    await assertFails(setDoc(ref, profil({ umur: "21" })));
+  });
+
+  test("Paket 3: domisili, izin, status_login", async () => {
+    const ref = doc(db(ALICE), "users", ALICE);
+    const lengkap = {
+      umur: 36, domisili_kabkota: "Kabupaten Kediri", provinsi: "Jawa Timur", negara: "Indonesia",
+      sumber_domisili: "manual", izin_lokasi: false, izin_notifikasi: true, status_login: "email",
+    };
+    await assertSucceeds(setDoc(ref, profil(lengkap)));
+    await env.clearFirestore();
+    await assertSucceeds(setDoc(ref, profil({ ...lengkap, domisili_kabkota: null, provinsi: null, sumber_domisili: "gps" })));
+    await env.clearFirestore();
+    for (const salah of [
+      { sumber_domisili: "ip" },
+      { domisili_kabkota: "" },
+      { provinsi: "x".repeat(101) },
+      { negara: 62 },
+      { izin_lokasi: "ya" },
+      { izin_notifikasi: 1 },
+      { status_login: "facebook" },
+      // Koordinat tidak pernah boleh dikirim.
+      { lat: -7.8, lon: 112.0 },
+      { koordinat: "-7.8,112.0" },
+    ]) {
+      await assertFails(setDoc(ref, profil({ ...lengkap, ...salah })));
+    }
   });
 
   test("field tambahan (mis. email) ditolak", () =>
@@ -754,6 +794,17 @@ describe("logs: status tiga nilai", () => {
     await assertFails(tulisLog({ ...k, status: "udzur" }));
     await assertFails(tulisLog({ ...belum, kasus_batas_cuti: "suci_di_tengah_waktu" }));
     await assertFails(tulisLog({ ...belum, jenis_ibadah: "puasa", nama_detail: "ramadan", nama_detail_asli: null }));
+  });
+
+  test("Paket 3 (koreksi Paket 2) jadwal_tidak_tersedia pada udzur Mode Cuti", async () => {
+    const oto = { status: "udzur", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti", jadwal_tidak_tersedia: true };
+    await assertSucceeds(tulisLog(oto));
+    await assertSucceeds(tulisLog({ ...oto, jenis_ibadah: "puasa", nama_detail: "ramadan", nama_detail_asli: null }));
+    await assertSucceeds(tulisLog({ ...oto, sumber_pencatatan: "konfirmasi_mode_cuti", jam_pencatatan: Timestamp.now(),
+      kasus_batas_cuti: "haid_di_tengah_waktu", nama_detail: "ashar", nama_detail_asli: null }));
+    await assertFails(tulisLog({ ...oto, jadwal_tidak_tersedia: false }));
+    // "tidak" tetap tidak boleh berpenanda.
+    await assertFails(tulisLog({ status: "tidak", jadwal_tidak_tersedia: true }));
   });
 
   test("Paket 2 kasus_batas_cuti: suci_di_tengah_waktu hanya udzur otomatis Dzuhur/Maghrib", async () => {

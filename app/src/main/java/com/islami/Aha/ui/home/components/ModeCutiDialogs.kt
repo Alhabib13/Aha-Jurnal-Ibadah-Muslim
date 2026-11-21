@@ -1,6 +1,7 @@
 package com.islami.Aha.ui.home.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,21 +51,55 @@ internal fun labelJam(ms: Long, nowMs: Long = System.currentTimeMillis()): Strin
 
 internal fun namaWaktu(detail: String) = detail.replaceFirstChar { it.uppercase() }
 
+/** "Pilih jam lain" di Mode Cuti boleh mundur sampai sekian hari. */
+internal const val MUNDUR_MAKS_HARI = 7L
+
+/** Label hari untuk pilihan tanggal: "Hari ini" / "Kemarin" / "Sel 18 Nov". */
+internal fun labelHari(t: LocalDate, hariIni: LocalDate): String = when (t) {
+    hariIni -> "Hari ini"
+    hariIni.minusDays(1) -> "Kemarin"
+    else -> t.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.forLanguageTag("id-ID")))
+}
+
 /**
- * Memilih satu jam dalam [palingAwalMs]..[palingAkhirMs] (bisa melewati tengah malam). Pemilihan tanggal
- * otomatis: jam yang dipilih ditaruh pada hari pertama yang membuatnya masuk rentang.
+ * Jam [jam] pada hari yang [hari] (bila diisi), atau pada hari pertama yang membuatnya masuk rentang
+ * [palingAwalMs]..[palingAkhirMs] (rentang pendek, mis. satu waktu sholat yang melewati tengah malam).
+ */
+internal fun jamDalamRentang(jam: LocalTime, hari: LocalDate?, palingAwalMs: Long, palingAkhirMs: Long, z: ZoneId = zona): Long? {
+    val kandidat = if (hari != null) sequenceOf(hari)
+    else generateSequence(Instant.ofEpochMilli(palingAwalMs).atZone(z).toLocalDate()) { it.plusDays(1) }.take(4)
+    return kandidat.map { it.atTime(jam).atZone(z).toInstant().toEpochMilli() }.firstOrNull { it in palingAwalMs..palingAkhirMs }
+}
+
+/**
+ * Memilih satu jam dalam [palingAwalMs]..[palingAkhirMs] (bisa melewati tengah malam). [pilihHari]: rentang
+ * beberapa hari (Mode Cuti, mundur sampai [MUNDUR_MAKS_HARI] hari) -> hari dipilih lewat chip, bawaan
+ * hari [awalMs]. Tanpa itu, tanggal dipilih otomatis (hari pertama yang membuat jamnya masuk rentang).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PemilihJam(awalMs: Long, palingAwalMs: Long, palingAkhirMs: Long, onHasil: (Long?) -> Unit) {
+private fun PemilihJam(awalMs: Long, palingAwalMs: Long, palingAkhirMs: Long, pilihHari: Boolean = false, onHasil: (Long?) -> Unit) {
     val awal = Instant.ofEpochMilli(awalMs).atZone(zona)
+    var hari by remember { mutableStateOf(awal.toLocalDate()) }
+    if (pilihHari) {
+        val hariAkhir = Instant.ofEpochMilli(palingAkhirMs).atZone(zona).toLocalDate()
+        val hariAwal = Instant.ofEpochMilli(palingAwalMs).atZone(zona).toLocalDate()
+        val daftar = generateSequence(hariAkhir) { it.minusDays(1) }.takeWhile { !it.isBefore(hariAwal) }.toList()
+        if (daftar.size > 1) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                daftar.forEach { t ->
+                    FilterChip(selected = t == hari, onClick = { hari = t }, label = { Text(labelHari(t, hariAkhir)) })
+                }
+            }
+        }
+    }
     val state = rememberTimePickerState(initialHour = awal.hour, initialMinute = awal.minute, is24Hour = true)
     TimeInput(state = state)
-    val hasil = remember(state.hour, state.minute) {
-        val hariAwal = Instant.ofEpochMilli(palingAwalMs).atZone(zona).toLocalDate()
-        generateSequence(hariAwal) { it.plusDays(1) }.take(4)
-            .map { it.atTime(LocalTime.of(state.hour, state.minute)).atZone(zona).toInstant().toEpochMilli() }
-            .firstOrNull { it in palingAwalMs..palingAkhirMs }
+    val hasil = remember(state.hour, state.minute, hari) {
+        jamDalamRentang(LocalTime.of(state.hour, state.minute), hari.takeIf { pilihHari }, palingAwalMs, palingAkhirMs)
     }
     androidx.compose.runtime.LaunchedEffect(hasil) { onHasil(hasil) }
     if (hasil == null) {
@@ -77,7 +112,7 @@ private fun PemilihJam(awalMs: Long, palingAwalMs: Long, palingAkhirMs: Long, on
 
 /**
  * "Mulai halangan jam berapa?" (menyalakan Mode Cuti) atau "Suci sejak jam berapa?" (mematikan).
- * Satu ketukan "Sekarang" langsung menyimpan; "Pilih jam lain" membuka pemilih jam (hari ini / kemarin).
+ * Satu ketukan "Sekarang" langsung menyimpan; "Pilih jam lain" membuka pemilih jam (hari + jam, mundur sampai 7 hari).
  */
 @Composable
 fun DialogJamModeCuti(
@@ -102,9 +137,9 @@ fun DialogJamModeCuti(
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (pilihJam) {
-                    // Paling jauh 2 hari ke belakang, tidak sebelum periode sebelumnya / jam mulai haid.
-                    val awal = maxOf(palingAwalMs, now - 2 * 24 * 60 * 60 * 1000L)
-                    PemilihJam(now, awal, now) { hasil = it }
+                    // Paling jauh 7 hari ke belakang, tidak sebelum periode sebelumnya / jam mulai haid.
+                    val awal = maxOf(palingAwalMs, now - MUNDUR_MAKS_HARI * 24 * 60 * 60 * 1000L)
+                    PemilihJam(now, awal, now, pilihHari = true) { hasil = it }
                 } else {
                     PilihanPenuh("Sekarang (${labelJam(now)})") { onSimpan(now) }
                     PilihanPenuh("Pilih jam lain") { pilihJam = true }

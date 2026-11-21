@@ -112,4 +112,30 @@ class ModeCutiPerJamTest {
         assertEquals(setOf(s.id), store.hapusanTertunda())
         assertEquals(1, store.periode().size)
     }
+
+    @Test
+    fun `koreksi Paket 2 - slot dari jam bawaan ditandai (Isya ikut bila Subuh besok bawaan)`() {
+        val biasa = ModeCutiPerJam.slotHari(hari, jadwal, wib, jadwal)
+        assertTrue(biasa.none { it.jadwalBawaan })
+        val bawaan = ModeCutiPerJam.slotHari(hari, jadwal, wib, jadwal, bawaan = true)
+        assertTrue(bawaan.all { it.jadwalBawaan })
+        val besokBawaan = ModeCutiPerJam.slotHari(hari, jadwal, wib, jadwal, bawaan = false, besokBawaan = true)
+        assertEquals(listOf(Detail.ISYA), besokBawaan.filter { it.jadwalBawaan }.map { it.detail })
+    }
+
+    @Test
+    fun `koreksi Paket 2 - penanda jadwal bawaan periode tersimpan, baris lama 4 kolom tetap terbaca`() {
+        val prefs = FakeSharedPreferences()
+        val store = PeriodeCutiStore(prefs)
+        val now = ms("2026-11-20T12:00")
+        store.mulai(ms("2026-11-20T08:00"), now, jadwalBawaan = false)
+        store.selesai(ms("2026-11-20T11:00"), now, jadwalBawaan = true) // jam suci memakai jam bawaan
+        assertTrue(PeriodeCutiStore(prefs).semua().single().jadwalBawaan)
+        // Format Paket 2 awal (tanpa kolom terakhir).
+        prefs.edit().putString(PeriodeCutiStore.KEY, "cuti-1|1|2|1").apply()
+        val lama = PeriodeCutiStore(prefs).semua().single()
+        assertEquals(ModeCutiPerJam.Periode("cuti-1", 1, 2), lama.periode)
+        assertTrue(lama.terkirim)
+        assertTrue(!lama.jadwalBawaan)
+    }
 }

@@ -1,5 +1,6 @@
 package com.islami.Aha.ui.settings
 
+import com.islami.Aha.ui.domisili.PilihDomisili
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -63,7 +64,14 @@ data class PrivacyDataUiState(
     val isMenghapusAkun: Boolean = false,
     val showDeleteConfirm: Boolean = false,
     val isDeleting: Boolean = false,
-    val message: String? = null
+    val message: String? = null,
+    /** Paket 3: umur di bawah 18 -> tidak bisa ikut penelitian. */
+    val bolehIkut: Boolean = true,
+    /** Paket 3: "Kota Kediri, Jawa Timur" + sumbernya; null = belum ada. */
+    val domisili: com.islami.Aha.data.domisili.Domisili? = null,
+    val izinLokasi: Boolean = false,
+    val pilihDomisiliDibuka: Boolean = false,
+    val memperbaruiDomisili: Boolean = false
 )
 
 @HiltViewModel
@@ -84,9 +92,44 @@ class PrivacyDataViewModel @Inject constructor(
             ikutPenelitian = researchLogRepository.researchConsent() == true,
             isLoggedIn = firebaseAuth.currentUser != null,
             isAnonim = firebaseAuth.currentUser?.isAnonymous == true,
-            idPengguna = firebaseAuth.currentUser?.uid
+            idPengguna = firebaseAuth.currentUser?.uid,
+            bolehIkut = researchLogRepository.umurBolehIkutPenelitian(),
+            domisili = researchLogRepository.domisili.baca(),
+            izinLokasi = com.islami.Aha.util.LocationHelper.hasLocationPermission(context)
         )
     )
+
+    /**
+     * Paket 3: ketuk "Domisili". Izin lokasi ada -> perbarui sekarang dari lokasi HP; tidak ada -> pilih
+     * provinsi lalu kab/kota.
+     */
+    fun ketukDomisili() {
+        val izin = com.islami.Aha.util.LocationHelper.hasLocationPermission(context)
+        _uiState.update { it.copy(izinLokasi = izin) }
+        if (!izin) {
+            _uiState.update { it.copy(pilihDomisiliDibuka = true) }
+            return
+        }
+        _uiState.update { it.copy(memperbaruiDomisili = true) }
+        viewModelScope.launch {
+            researchLogRepository.perbaruiDomisiliGps(paksa = true)
+            val d = researchLogRepository.domisili.baca()
+            _uiState.update {
+                it.copy(
+                    memperbaruiDomisili = false, domisili = d,
+                    message = if (d?.sumber == com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_GPS) "Domisili diperbarui dari lokasi HP."
+                    else "Lokasi HP belum terbaca. Buka Beranda sebentar agar lokasi diperbarui, lalu coba lagi."
+                )
+            }
+        }
+    }
+
+    fun tutupPilihDomisili() = _uiState.update { it.copy(pilihDomisiliDibuka = false) }
+
+    fun simpanDomisiliManual(provinsi: String, kabkota: String) {
+        researchLogRepository.simpanDomisiliManual(provinsi, kabkota)
+        _uiState.update { it.copy(pilihDomisiliDibuka = false, domisili = researchLogRepository.domisili.baca()) }
+    }
 
     fun showHapusAkunConfirm(show: Boolean) = _uiState.update { it.copy(showHapusAkunConfirm = show) }
 
@@ -140,11 +183,22 @@ class PrivacyDataViewModel @Inject constructor(
     val uiState: StateFlow<PrivacyDataUiState> = _uiState.asStateFlow()
 
     fun setIkutPenelitian(ikut: Boolean) {
+        // Paket 3: di bawah 18 tahun tidak bisa ikut penelitian.
+        if (ikut && !researchLogRepository.umurBolehIkutPenelitian()) {
+            _uiState.update { it.copy(message = "Penelitian hanya untuk usia 18 tahun ke atas.") }
+            return
+        }
         researchLogRepository.setResearchConsent(ikut)
         _uiState.update {
             it.copy(
                 ikutPenelitian = ikut,
-                message = if (ikut) "Terima kasih, catatanmu akan ikut membantu penelitian." else "Catatan baru tidak lagi dikirim untuk penelitian."
+                message = when {
+                    !ikut -> "Catatan baru tidak lagi dikirim untuk penelitian."
+                    // Paket 3: tanpa akun Google/email catatan menunggu di HP sampai akun ditautkan.
+                    !researchLogRepository.akunBolehIkutPenelitian() ->
+                        "Tautkan akun Google atau email di Profil supaya catatanmu bisa dikirim untuk penelitian."
+                    else -> "Terima kasih, catatanmu akan ikut membantu penelitian."
+                }
             )
         }
     }
@@ -178,6 +232,7 @@ fun PrivacyDataScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val gender by UserPreferencesManager.gender.collectAsStateWithLifecycle()
     val usia by UserPreferencesManager.ageRange.collectAsStateWithLifecycle()
+    val umur by UserPreferencesManager.umur.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     LaunchedEffect(uiState.message) {
@@ -210,20 +265,27 @@ fun PrivacyDataScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { viewModel.setIkutPenelitian(!uiState.ikutPenelitian) }
+                        .clickable(enabled = uiState.bolehIkut || uiState.ikutPenelitian) { viewModel.setIkutPenelitian(!uiState.ikutPenelitian) }
                         .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("Ikut penelitian", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (uiState.ikutPenelitian) "Catatan ibadahmu dikirim untuk penelitian skripsi."
-                            else "Catatan tetap tersimpan di HP dan tidak dikirim untuk penelitian.",
+                            when {
+                                uiState.ikutPenelitian -> "Catatan ibadahmu dikirim untuk penelitian skripsi."
+                                !uiState.bolehIkut -> "Penelitian hanya untuk usia 18 tahun ke atas. Aplikasi tetap bisa dipakai penuh."
+                                else -> "Catatan tetap tersimpan di HP dan tidak dikirim untuk penelitian."
+                            },
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = uiState.ikutPenelitian, onCheckedChange = { viewModel.setIkutPenelitian(it) })
+                    Switch(
+                        checked = uiState.ikutPenelitian,
+                        onCheckedChange = { viewModel.setIkutPenelitian(it) },
+                        enabled = uiState.bolehIkut || uiState.ikutPenelitian
+                    )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
@@ -260,10 +322,38 @@ fun PrivacyDataScreen(
                             GenderProfile.FEMALE -> "Perempuan"
                             GenderProfile.UNSPECIFIED -> "Belum diatur"
                         }
-                        Text(listOfNotNull(jk, usia?.label).joinToString(" · "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Paket 3: umur angka; pengguna lama yang belum mengisinya masih menampilkan rentang.
+                        val labelUmur = umur?.let { "$it tahun" } ?: usia?.label
+                        Text(listOfNotNull(jk, labelUmur).joinToString(" · "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (gender != GenderProfile.UNSPECIFIED) {
                         Icon(Icons.Rounded.Lock, contentDescription = "Terkunci", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (uiState.ikutPenelitian) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !uiState.memperbaruiDomisili) { viewModel.ketukDomisili() }
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Domisili (kab/kota)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            val d = uiState.domisili
+                            Text(
+                                when {
+                                    d == null -> if (uiState.izinLokasi) "Belum terbaca. Ketuk untuk membaca dari lokasi HP." else "Belum diisi. Ketuk untuk memilih."
+                                    d.sumber == com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_GPS ->
+                                        "${d.label} · dari lokasi HP, diperbarui otomatis tiap minggu"
+                                    else -> "${d.label} · dipilih manual"
+                                },
+                                fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (uiState.memperbaruiDomisili) CircularProgressIndicator(modifier = Modifier.padding(start = 8.dp))
+                        else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
                     }
                 }
             }
@@ -336,6 +426,26 @@ fun PrivacyDataScreen(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
                     )
                 }
+            }
+        }
+    }
+
+    if (uiState.pilihDomisiliDibuka) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = viewModel::tutupPilihDomisili,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding()
+            ) {
+                TextButton(onClick = viewModel::tutupPilihDomisili, modifier = Modifier.padding(start = 8.dp, top = 4.dp)) { Text("Tutup") }
+                PilihDomisili(
+                    onPilih = { prov, kab -> viewModel.simpanDomisiliManual(prov, kab) },
+                    onLewati = null
+                )
             }
         }
     }

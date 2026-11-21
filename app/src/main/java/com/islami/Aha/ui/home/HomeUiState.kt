@@ -99,6 +99,12 @@ data class HomeUiState(
     val pilihGender: Boolean = false,
     /** Usia & kesibukan sudah terisi: setelah memilih jenis kelamin kartu langsung selesai. */
     val usiaLengkap: Boolean = false,
+    /** Paket 3: peserta tanpa domisili & tanpa izin lokasi -> langkah pilih domisili manual. */
+    val perluPilihDomisili: Boolean = false,
+    /** Paket 3: ikut penelitian tetapi belum berakun Google/email -> kartu "Tautkan akun". */
+    val perluTautkanAkun: Boolean = false,
+    /** Paket 3: dialog sekali setelah menyetujui penelitian tanpa akun. */
+    val tampilTautkanAkun: Boolean = false,
     val puasaWajibRamadanEnabled: Boolean = true,
     val ramadanScheduleByLocationEnabled: Boolean = true,
     val sholatTarawihEnabled: Boolean = true,

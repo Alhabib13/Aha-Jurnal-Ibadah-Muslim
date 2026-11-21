@@ -12,7 +12,63 @@ object ResearchSchema {
 
     object Profil {
         const val JENIS_KELAMIN = "jenis_kelamin"
+        /**
+         * Data lama (sebelum Paket 3). Versi baru hanya mengirimnya bila [UMUR] belum diisi (pengguna
+         * lama yang belum menjawab umur); tetap dibaca untuk data lama.
+         */
         const val RENTANG_UMUR = "rentang_umur"
+
+        // ---- Paket 3: biodata. Semua opsional di rules (versi lama tidak mengirimnya). ----
+        /** Umur dalam tahun (angka). Peserta penelitian minimal [UMUR_MIN_PENELITIAN]. */
+        const val UMUR = "umur"
+        /** Domisili tingkat kab/kota (GPS -> reverse geocoding di HP, atau pilih manual). Tanpa koordinat. */
+        const val DOMISILI_KABKOTA = "domisili_kabkota"
+        const val PROVINSI = "provinsi"
+        const val NEGARA = "negara"
+        /** [SUMBER_GPS] / [SUMBER_MANUAL]. */
+        const val SUMBER_DOMISILI = "sumber_domisili"
+        /** Izin lokasi / notifikasi diberikan saat profil terakhir dikirim (boolean). */
+        const val IZIN_LOKASI = "izin_lokasi"
+        const val IZIN_NOTIFIKASI = "izin_notifikasi"
+        /** Jenis akun: [STATUS_LOGIN_VALUES]. */
+        const val STATUS_LOGIN = "status_login"
+
+        const val SUMBER_GPS = "gps"
+        const val SUMBER_MANUAL = "manual"
+        const val LOGIN_GOOGLE = "google"
+        const val LOGIN_EMAIL = "email"
+        const val LOGIN_ANONIM = "anonim"
+        val SUMBER_DOMISILI_VALUES = listOf(SUMBER_GPS, SUMBER_MANUAL)
+        val STATUS_LOGIN_VALUES = listOf(LOGIN_GOOGLE, LOGIN_EMAIL, LOGIN_ANONIM)
+
+        /** Di bawah umur ini aplikasi tetap bisa dipakai, tetapi tidak ditawari ikut penelitian. */
+        const val UMUR_MIN_PENELITIAN = 18
+        /** Rentang isian umur yang diterima (sama dengan firestore.rules untuk peserta: 18..UMUR_MAKS). */
+        const val UMUR_MIN = 5
+        const val UMUR_MAKS = 120
+        /** Panjang maksimal nama kab/kota / provinsi / negara (sama dengan firestore.rules). */
+        const val NAMA_WILAYAH_MAKS = 100
+
+        /** Umur yang diketik pengguna; null bila kosong / bukan angka / di luar [UMUR_MIN]..[UMUR_MAKS]. */
+        fun parseUmur(teks: String?): Int? =
+            teks?.trim()?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) && it.length <= 3 }
+                ?.toInt()?.takeIf { it in UMUR_MIN..UMUR_MAKS }
+
+        /**
+         * Boleh ditawari ikut penelitian? Umur diketahui: minimal [UMUR_MIN_PENELITIAN]. Pengguna lama
+         * yang baru punya rentang: "<15" tidak; rentang lain boleh ditawari, lalu umurnya ditanyakan
+         * (kartu "Lengkapi profil") sebelum profilnya dikirim.
+         */
+        fun bolehIkutPenelitian(umur: Int?, rentangUmur: String?): Boolean =
+            if (umur != null) umur >= UMUR_MIN_PENELITIAN else rentangUmur != "<15"
+
+        /** Jenis akun dari penyedia Firebase Auth (providerId) dan status anonim. */
+        fun statusLogin(anonim: Boolean, penyedia: Collection<String>): String? = when {
+            "google.com" in penyedia -> LOGIN_GOOGLE
+            "password" in penyedia -> LOGIN_EMAIL
+            anonim -> LOGIN_ANONIM
+            else -> null
+        }
         const val STATUS_AKTIVITAS = "status_aktivitas"
         const val TANGGAL_MULAI = "tanggal_mulai"
         /**
@@ -139,6 +195,8 @@ object ResearchSchema {
         const val SELESAI = "mode_cuti_selesai"
         /** Zona waktu HP saat periode terakhir diubah, mis. "+07:00". */
         const val OFFSET_WAKTU = "offset_waktu"
+        /** Opsional, hanya true: jam mulai / suci dibandingkan dengan jam bawaan aplikasi (A3). */
+        const val JADWAL_TIDAK_TERSEDIA = "jadwal_tidak_tersedia"
     }
 
     object KeteranganWaktu {

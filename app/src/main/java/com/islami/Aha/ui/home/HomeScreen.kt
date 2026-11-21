@@ -1,5 +1,6 @@
 package com.islami.Aha.ui.home
 
+import com.islami.Aha.ui.domisili.PilihDomisili
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -118,7 +119,9 @@ fun HomeScreen(
     onTransientSnackbarShown: () -> Unit = {},
     onNavigateToAddHabit: () -> Unit,
     onNavigateToAddDzikir: () -> Unit = onNavigateToAddHabit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    /** Paket 3: "Tautkan akun" (login/daftar menautkan akun anonim, UID tetap). */
+    onNavigateToLogin: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -274,6 +277,7 @@ fun HomeScreen(
             onSetTilawahTarget = viewModel::setTilawahTarget,
             onLengkapiProfil = { lengkapiProfilDibuka = true },
             onTundaLengkapiProfil = viewModel::tundaLengkapiProfil,
+            onTautkanAkun = onNavigateToLogin,
             onJadikanHabitPuasa = viewModel::jadikanHabitPuasa
         )
 
@@ -297,6 +301,8 @@ fun HomeScreen(
                     // Yang dulu melewati "Profil ibadahmu": jenis kelamin dipilih dulu.
                     val perluKonfirmasi = uiState.konfirmasiGender
                     var genderDitegaskan by rememberSaveable { mutableStateOf<String?>(null) }
+                    // Paket 3: setelah umur & kesibukan, peserta tanpa izin lokasi memilih domisili.
+                    var usiaSelesai by rememberSaveable { mutableStateOf(false) }
                     if (perluKonfirmasi != null && genderDitegaskan == null) {
                         KonfirmasiProfilIbadah(awal = perluKonfirmasi, onBenar = { genderDitegaskan = it.name })
                     } else if (uiState.pilihGender && genderDitegaskan == null) {
@@ -304,19 +310,37 @@ fun HomeScreen(
                             onSimpan = { gender ->
                                 if (uiState.usiaLengkap) {
                                     viewModel.simpanJenisKelamin(gender)
-                                    lengkapiProfilDibuka = false
+                                    if (!uiState.perluPilihDomisili) lengkapiProfilDibuka = false
+                                    else usiaSelesai = true
                                 } else {
                                     genderDitegaskan = gender.name
                                 }
                             },
                             onNanti = { lengkapiProfilDibuka = false }
                         )
+                    } else if (!usiaSelesai && (!uiState.usiaLengkap || genderDitegaskan != null)) {
+                        PilihUsia(
+                            umurAwal = com.islami.Aha.util.UserPreferencesManager.umur.value,
+                            statusAwal = com.islami.Aha.util.UserPreferencesManager.statusAktivitas.value,
+                            onLanjut = { umur, izinWali, status ->
+                                val gender = genderDitegaskan?.let { com.islami.Aha.util.GenderProfile.valueOf(it) }
+                                viewModel.simpanLengkapiProfil(umur, izinWali, status, gender)
+                                if (uiState.perluPilihDomisili &&
+                                    umur >= com.islami.Aha.data.research.ResearchSchema.Profil.UMUR_MIN_PENELITIAN
+                                ) usiaSelesai = true
+                                else lengkapiProfilDibuka = false
+                            }
+                        )
+                    } else if (uiState.perluPilihDomisili) {
+                        PilihDomisili(
+                            onPilih = { prov, kab ->
+                                viewModel.simpanDomisiliManual(prov, kab)
+                                lengkapiProfilDibuka = false
+                            },
+                            onLewati = { lengkapiProfilDibuka = false }
+                        )
                     } else {
-                        PilihUsia(onLanjut = { usia, izinWali, status ->
-                            val gender = genderDitegaskan?.let { com.islami.Aha.util.GenderProfile.valueOf(it) }
-                            viewModel.simpanLengkapiProfil(usia, izinWali, status, gender)
-                            lengkapiProfilDibuka = false
-                        })
+                        androidx.compose.runtime.LaunchedEffect(Unit) { lengkapiProfilDibuka = false }
                     }
                 }
             }
@@ -372,7 +396,7 @@ fun HomeScreen(
 
         if (uiState.showResearchNotice) {
             com.islami.Aha.ui.consent.ResearchConsentDialog(
-                onAccept = { kode -> viewModel.decideResearchConsent(true, kode) },
+                onAccept = { viewModel.decideResearchConsent(true) },
                 onDecline = { viewModel.decideResearchConsent(false) },
                 onOpenPrivacyPolicy = {
                     context.startActivity(
@@ -383,6 +407,28 @@ fun HomeScreen(
                             )
                         }
                     )
+                }
+            )
+        }
+
+        if (uiState.tampilTautkanAkun) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = viewModel::tutupTautkanAkun,
+                title = { Text("Tautkan akun dulu") },
+                text = {
+                    Text(
+                        "Ikut penelitian hanya untuk akun Google atau email. Catatanmu tetap tersimpan di HP " +
+                            "dan baru dikirim setelah akun ditautkan."
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        viewModel.tutupTautkanAkun()
+                        onNavigateToLogin()
+                    }) { Text("Tautkan sekarang") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = viewModel::tutupTautkanAkun) { Text("Nanti") }
                 }
             )
         }
@@ -570,6 +616,7 @@ fun HomeScreenContent(
     onSetTilawahTarget: (Int?) -> Unit = {},
     onLengkapiProfil: () -> Unit = {},
     onTundaLengkapiProfil: () -> Unit = {},
+    onTautkanAkun: () -> Unit = {},
     onJadikanHabitPuasa: (com.islami.Aha.util.PuasaMendatang.Entri) -> Unit = {}
 ) {
     if (uiState.isLoading) {
@@ -646,6 +693,10 @@ fun HomeScreenContent(
                         }
                     )
                 }
+            }
+
+            if (uiState.perluTautkanAkun) {
+                item { com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun) }
             }
 
             if (uiState.tampilLengkapiProfil) {

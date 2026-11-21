@@ -7,7 +7,6 @@ import com.islami.Aha.data.dzikir.DzikirHabitRepository
 import com.islami.Aha.data.repository.UserHabitRepository
 import com.islami.Aha.data.research.ResearchLogRepository
 import com.islami.Aha.domain.model.SunnahHabit
-import com.islami.Aha.util.AgeRange
 import com.islami.Aha.util.GenderProfile
 import com.islami.Aha.util.StatusAktivitas
 import com.islami.Aha.util.UserPreferencesManager
@@ -34,14 +33,24 @@ class OnboardingViewModel @Inject constructor(
         UserPreferencesManager.setHasSeenPrompt()
     }
 
-    fun simpanUsia(usia: AgeRange, izinWali: Boolean, status: StatusAktivitas) {
-        UserPreferencesManager.setAgeRange(usia, izinWali)
+    fun simpanUsia(umur: Int, izinWali: Boolean, status: StatusAktivitas) {
+        UserPreferencesManager.setUmur(umur, izinWali)
         UserPreferencesManager.setStatusAktivitas(status)
     }
 
-    fun simpanPersetujuan(setuju: Boolean, kodeResponden: String?) {
-        researchLogRepository.setResearchConsent(setuju, kodeResponden)
+    /** Paket 3: di bawah 18 tahun halaman persetujuan penelitian dilewati. */
+    fun bolehIkutPenelitian(): Boolean = researchLogRepository.umurBolehIkutPenelitian()
+
+    /** Paket 3: kode responden tidak lagi ditanyakan (kode lama di HP tetap dikirim). */
+    fun simpanPersetujuan(setuju: Boolean) {
+        researchLogRepository.setResearchConsent(setuju)
     }
+
+    /** Peserta penelitian tanpa izin lokasi dan belum punya domisili -> pilih manual. */
+    fun perluPilihDomisili(izinLokasi: Boolean): Boolean =
+        !izinLokasi && researchLogRepository.researchConsent() == true && researchLogRepository.domisili.baca() == null
+
+    fun simpanDomisili(provinsi: String, kabkota: String) = researchLogRepository.simpanDomisiliManual(provinsi, kabkota)
 
     /**
      * Simpan snapshot pilihan awal (kosong = "belum ada yang rutin"), lalu buat habit sunnah

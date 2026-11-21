@@ -204,4 +204,30 @@ class ModeCutiPerJamRepoTest {
         assertEquals(Detail.RAMADAN, puasa.namaDetail)
         assertEquals(Status.UDZUR, puasa.status)
     }
+
+    @Test
+    fun tanpaJadwal_udzurDanPeriodeDitandaiJadwalTidakTersedia(): Unit = runBlocking {
+        // Tidak ada lokasi / jadwal sama sekali: batas waktu memakai jam bawaan aplikasi.
+        prefs.edit().clear().putString(ResearchLogRepository.KEY_MODE_CUTI_PER_JAM_SEJAK, "2026-01-01").commit()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val r = ResearchLogRepository(
+            context, db.researchLogDao(), db.deletedSyncDao(), prefs, db.habitDao(), TilawahStateRepository(prefs),
+            db.dzikirHabitDao()
+        )
+        assertNotNull(r.mulaiPeriodeCuti(ms("${t8}T16:00"), ms("${t8}T21:00")))
+        assertTrue(r.periodeCuti.semua().single().jadwalBawaan)
+        r.sinkronModeCuti(true, nowMs = ms("${t8}T21:00"))
+        val udzur = baris().filter { it.status == Status.UDZUR }
+        assertTrue(udzur.isNotEmpty())
+        assertTrue(udzur.all { it.jadwalTidakTersedia == true })
+    }
+
+    @Test
+    fun denganJadwal_udzurTanpaPenandaJadwal(): Unit = runBlocking {
+        assertNotNull(repo.mulaiPeriodeCuti(ms("${t8}T16:00"), ms("${t8}T21:00")))
+        assertTrue(!repo.periodeCuti.semua().single().jadwalBawaan)
+        repo.sinkronModeCuti(true, nowMs = ms("${t8}T21:00"))
+        assertTrue(baris().isNotEmpty())
+        assertTrue(baris().all { it.jadwalTidakTersedia == null })
+    }
 }

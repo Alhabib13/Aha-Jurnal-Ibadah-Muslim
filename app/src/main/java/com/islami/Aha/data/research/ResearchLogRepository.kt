@@ -378,15 +378,35 @@ class ResearchLogRepository @Inject constructor(
      * (sama dengan kartu "Default lokal") bila tidak ada lokasi sama sekali. Beda dengan penguncian
      * Paket 1: batas haid tetap harus dibandingkan dengan sesuatu.
      */
-    private fun jadwalModeCuti(tanggal: java.time.LocalDate): Pair<com.islami.Aha.data.jadwal.JadwalHari, java.time.ZoneId> =
-        runCatching { jadwalTersimpan.untukTanggal(tanggal) }.getOrNull()?.let { it.jadwal to it.zona }
-            ?: (JADWAL_BAWAAN to java.time.ZoneId.systemDefault())
+    private data class JadwalCuti(val jadwal: com.islami.Aha.data.jadwal.JadwalHari, val zona: java.time.ZoneId, val bawaan: Boolean)
+
+    private fun jadwalModeCuti(tanggal: java.time.LocalDate): JadwalCuti =
+        runCatching { jadwalTersimpan.untukTanggal(tanggal) }.getOrNull()?.let { JadwalCuti(it.jadwal, it.zona, false) }
+            ?: JadwalCuti(JADWAL_BAWAAN, java.time.ZoneId.systemDefault(), true)
 
     fun slotModeCuti(tanggal: java.time.LocalDate): List<ModeCutiPerJam.SlotWaktu> {
-        val (jadwal, zona) = jadwalModeCuti(tanggal)
-        val besok = jadwalModeCuti(tanggal.plusDays(1)).takeIf { it.second == zona }?.first
-        return ModeCutiPerJam.slotHari(tanggal, jadwal, zona, besok)
+        val hari = jadwalModeCuti(tanggal)
+        val besok = jadwalModeCuti(tanggal.plusDays(1)).takeIf { it.zona == hari.zona }
+        return ModeCutiPerJam.slotHari(tanggal, hari.jadwal, hari.zona, besok?.jadwal, hari.bawaan, besok?.bawaan ?: false)
     }
+
+    /**
+     * Apakah jam [ms] (jam mulai haid / jam suci) dibandingkan dengan jam bawaan aplikasi: waktu sholat
+     * yang memuatnya memakai jam bawaan; di luar waktu sholat (mis. syuruq-Dzuhur) jadwal tanggal itu.
+     */
+    fun jadwalBawaanPada(ms: Long): Boolean {
+        val tanggal = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val slot = (slotModeCuti(tanggal.minusDays(1)) + slotModeCuti(tanggal)).firstOrNull { ms >= it.mulaiMs && ms < it.akhirMs }
+        return slot?.jadwalBawaan ?: jadwalModeCuti(tanggal).bawaan
+    }
+
+    /** Mulai periode Mode Cuti (dengan penanda jadwal bawaan). */
+    fun mulaiPeriodeCuti(mulaiMs: Long, nowMs: Long = System.currentTimeMillis()): ModeCutiPerJam.Periode? =
+        periodeCuti.mulai(mulaiMs, nowMs, jadwalBawaanPada(mulaiMs))
+
+    /** Selesaikan periode Mode Cuti yang berlangsung (dengan penanda jadwal bawaan). */
+    fun selesaiPeriodeCuti(selesaiMs: Long, nowMs: Long = System.currentTimeMillis()): ModeCutiPerJam.Periode? =
+        periodeCuti.selesai(selesaiMs, nowMs, jadwalBawaanPada(selesaiMs))
 
     /**
      * Menyamakan periode dengan status Mode Cuti dari versi lama / perangkat lain:
@@ -406,9 +426,9 @@ class ResearchLogRepository @Inject constructor(
                 awal.atStartOfDay(zona).toInstant().toEpochMilli(),
                 (periodeCuti.periode().mapNotNull { it.selesaiMs }.maxOrNull() ?: 0L)
             ).coerceAtMost(nowMs)
-            periodeCuti.mulai(mulai, nowMs)
+            mulaiPeriodeCuti(mulai, nowMs)
         } else if (!isHaidhMode && aktif != null) {
-            periodeCuti.selesai(nowMs, nowMs)
+            selesaiPeriodeCuti(nowMs, nowMs)
         }
         if (sharedPreferences.getString(KEY_MODE_CUTI_PER_JAM_SEJAK, null) == null) {
             val awalPeriode = periodeCuti.periode().minOfOrNull { it.mulaiMs }
@@ -447,6 +467,7 @@ class ResearchLogRepository @Inject constructor(
         val slots = tanggal.flatMap { slotModeCuti(it) }
         val rencana = ModeCutiPerJam.rencana(periode, slots, nowMs)
         val kunciUdzur = rencana.udzur.mapKeys { (s, _) -> kunciSlot(s) }
+        val kunciBawaan = rencana.udzur.keys.filter { it.jadwalBawaan }.map { kunciSlot(it) }.toSet()
         val kunciTanya = rencana.tanyaHaid.map { kunciSlot(it) }.toSet()
         var berubah = 0
 
@@ -457,8 +478,13 @@ class ResearchLogRepository @Inject constructor(
             when {
                 row.jenisIbadah == ResearchSchema.Jenis.PUASA -> Unit // puasa di bawah
                 otomatis && row.slotKey !in kunciUdzur -> { removeBySlotKey(row.slotKey); berubah++ }
-                otomatis && kunciUdzur[row.slotKey] != row.kasusBatasCuti -> {
-                    researchLogDao.upsert(row.copy(kasusBatasCuti = kunciUdzur[row.slotKey], isSynced = false, updatedAt = nowMs))
+                otomatis && (kunciUdzur[row.slotKey] != row.kasusBatasCuti
+                    || (row.slotKey in kunciBawaan) != (row.jadwalTidakTersedia == true)) -> {
+                    researchLogDao.upsert(row.copy(
+                        kasusBatasCuti = kunciUdzur[row.slotKey],
+                        jadwalTidakTersedia = (row.slotKey in kunciBawaan).takeIf { it },
+                        isSynced = false, updatedAt = nowMs
+                    ))
                     berubah++
                 }
                 konfirmasi && row.slotKey !in kunciTanya -> { removeBySlotKey(row.slotKey); berubah++ }
@@ -469,7 +495,8 @@ class ResearchLogRepository @Inject constructor(
             val key = kunciSlot(slot)
             if (researchLogDao.getBySlotKey(key) != null) continue
             tulisUdzur(key, slot.tanggal.toString(), IbadahSlot(ResearchSchema.Jenis.SHOLAT_WAJIB, slot.detail, null),
-                jamMs = null, sumber = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI, kasus = kasus, nowMs = nowMs)
+                jamMs = null, sumber = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI, kasus = kasus, nowMs = nowMs,
+                jadwalBawaan = slot.jadwalBawaan)
             berubah++
         }
         // 3. Puasa Ramadan: hari puasa (Subuh..Maghrib) yang tersentuh haid.
@@ -494,28 +521,35 @@ class ResearchLogRepository @Inject constructor(
         }.getOrDefault(false)
         val slot = IbadahSlot(ResearchSchema.Jenis.PUASA, ResearchSchema.Detail.RAMADAN, null)
         var berubah = 0
-        val target = if (!adaPuasaWajib) emptySet() else generateSequence(sejak) { it.plusDays(1) }
+        // tanggal -> hari puasanya memakai jam bawaan aplikasi?
+        val target: Map<String, Boolean> = if (!adaPuasaWajib) emptyMap() else generateSequence(sejak) { it.plusDays(1) }
             .takeWhile { !it.isAfter(hariIni) }
             .filter { bulanRamadan(it) }
-            .filter { t ->
+            .mapNotNull { t ->
                 val s = slotModeCuti(t)
-                val awal = s.firstOrNull { it.detail == ResearchSchema.Detail.SUBUH }?.mulaiMs ?: return@filter false
-                val akhir = s.firstOrNull { it.detail == ResearchSchema.Detail.MAGHRIB }?.mulaiMs ?: return@filter false
-                awal <= nowMs && periode.any { p -> p.mulaiMs < akhir && (p.selesaiMs ?: nowMs) > awal }
-            }.map { it.toString() }.toSet()
+                val subuh = s.firstOrNull { it.detail == ResearchSchema.Detail.SUBUH } ?: return@mapNotNull null
+                val awal = subuh.mulaiMs
+                val akhir = s.firstOrNull { it.detail == ResearchSchema.Detail.MAGHRIB }?.mulaiMs ?: return@mapNotNull null
+                val kena = awal <= nowMs && periode.any { p -> p.mulaiMs < akhir && (p.selesaiMs ?: nowMs) > awal }
+                if (kena) t.toString() to subuh.jadwalBawaan else null
+            }.toMap()
         researchLogDao.getByStatusBetween(ResearchSchema.Status.UDZUR, sejak.toString(), hariIni.toString())
             .filter { it.jenisIbadah == ResearchSchema.Jenis.PUASA && it.tanggal !in target }
             .forEach { removeBySlotKey(it.slotKey); berubah++ }
-        for (t in target) {
+        for ((t, bawaan) in target) {
             val key = slotKeyOrNull(SlotRef(slot, null), t) ?: continue
             if (researchLogDao.getBySlotKey(key) != null) continue
-            tulisUdzur(key, t, slot, jamMs = null, sumber = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI, kasus = null, nowMs = nowMs)
+            tulisUdzur(key, t, slot, jamMs = null, sumber = ResearchSchema.Sumber.OTOMATIS_MODE_CUTI, kasus = null, nowMs = nowMs,
+                jadwalBawaan = bawaan)
             berubah++
         }
         return berubah
     }
 
-    private suspend fun tulisUdzur(key: String, tanggal: String, slot: IbadahSlot, jamMs: Long?, sumber: String, kasus: String?, nowMs: Long) {
+    private suspend fun tulisUdzur(
+        key: String, tanggal: String, slot: IbadahSlot, jamMs: Long?, sumber: String, kasus: String?, nowMs: Long,
+        jadwalBawaan: Boolean
+    ) {
         researchLogDao.upsert(
             ResearchLogEntity(
                 slotKey = key,
@@ -540,7 +574,9 @@ class ResearchLogRepository @Inject constructor(
                 waktuDzikir = null,
                 targetHitungan = null,
                 durasiDetik = null,
-                kasusBatasCuti = kasus
+                kasusBatasCuti = kasus,
+                // Sama dengan A3: batas waktunya memakai jam bawaan aplikasi, bukan jadwal sungguhan.
+                jadwalTidakTersedia = jadwalBawaan.takeIf { it }
             )
         )
         deletedSyncDao.deleteByRecordIdAndType(key, RECORD_TYPE)
@@ -555,8 +591,10 @@ class ResearchLogRepository @Inject constructor(
         val slot = IbadahSlot(ResearchSchema.Jenis.SHOLAT_WAJIB, detail, null)
         val key = slotKeyOrNull(SlotRef(slot, null), tanggal) ?: return false
         if (researchLogDao.getBySlotKey(key) != null) return false
+        val bawaan = runCatching { java.time.LocalDate.parse(tanggal) }.getOrNull()
+            ?.let { t -> slotModeCuti(t).firstOrNull { it.detail == detail }?.jadwalBawaan } ?: false
         tulisUdzur(key, tanggal, slot, jamMs = nowMs, sumber = ResearchSchema.Sumber.KONFIRMASI_MODE_CUTI,
-            kasus = ModeCutiPerJam.HAID_DI_TENGAH_WAKTU, nowMs = nowMs)
+            kasus = ModeCutiPerJam.HAID_DI_TENGAH_WAKTU, nowMs = nowMs, jadwalBawaan = bawaan)
         return true
     }
 
@@ -570,11 +608,12 @@ class ResearchLogRepository @Inject constructor(
         }
         for (b in periodeCuti.semua().filter { !it.terkirim }) {
             val p = b.periode
-            val data = mapOf(
-                ResearchSchema.PeriodeCuti.MULAI to Timestamp(Date(p.mulaiMs)),
-                ResearchSchema.PeriodeCuti.SELESAI to p.selesaiMs?.let { Timestamp(Date(it)) },
-                ResearchSchema.PeriodeCuti.OFFSET_WAKTU to ResearchTime.offsetString(p.selesaiMs ?: p.mulaiMs)
-            )
+            val data = buildMap<String, Any?> {
+                put(ResearchSchema.PeriodeCuti.MULAI, Timestamp(Date(p.mulaiMs)))
+                put(ResearchSchema.PeriodeCuti.SELESAI, p.selesaiMs?.let { Timestamp(Date(it)) })
+                put(ResearchSchema.PeriodeCuti.OFFSET_WAKTU, ResearchTime.offsetString(p.selesaiMs ?: p.mulaiMs))
+                if (b.jadwalBawaan) put(ResearchSchema.PeriodeCuti.JADWAL_TIDAK_TERSEDIA, true)
+            }
             withTimeout(WRITE_TIMEOUT_MS) { col.document(p.id).set(data).await() }
             periodeCuti.tandaiTerkirim(p)
         }
@@ -930,7 +969,9 @@ class ResearchLogRepository @Inject constructor(
     suspend fun syncPending(): CloudSyncStatus {
         val uid = currentUid() ?: return CloudSyncStatus.success()
         // Tanpa persetujuan penelitian tidak ada yang diunggah (hapusan tetap boleh dikirim).
-        val bolehUnggah = researchConsent() == true
+        // Paket 3: hanya akun Google/email (anonim menautkan akun dulu; catatannya menunggu di HP)
+        // dan hanya umur >= 18.
+        val bolehUnggah = researchConsent() == true && akunBolehIkutPenelitian() && umurBolehIkutPenelitian()
         val col = firestore?.collection(ResearchSchema.COLLECTION_LOGS) ?: return CloudSyncStatus.success()
         var changed = 0
         var firstIssue: CloudSyncStatus? = null
@@ -1014,6 +1055,7 @@ class ResearchLogRepository @Inject constructor(
         tilawahState.clearLocal()
         dzikirHabitDao.deleteAll()
         periodeCuti.bersihkan()
+        domisili.hapus()
         sharedPreferences.edit().remove(KEY_MODE_CUTI_PER_JAM_SEJAK).apply()
     }
 
@@ -1050,13 +1092,92 @@ class ResearchLogRepository @Inject constructor(
             GenderProfile.FEMALE -> ResearchSchema.Profil.PEREMPUAN
             GenderProfile.UNSPECIFIED -> return null
         }
-        return mapOf(
-            ResearchSchema.Profil.JENIS_KELAMIN to jenisKelamin,
-            ResearchSchema.Profil.RENTANG_UMUR to UserPreferencesManager.ageRange.value?.code
-                ?.takeIf { it in ResearchSchema.Profil.RENTANG_UMUR_VALUES },
-            ResearchSchema.Profil.STATUS_AKTIVITAS to UserPreferencesManager.statusAktivitas.value?.code,
-            ResearchSchema.Profil.PILIHAN_AWAL to ResearchSchema.Profil.normalisasiPilihanAwal(UserPreferencesManager.pilihanAwal.value)
+        val umur = UserPreferencesManager.umur.value
+        val d = domisili.baca()
+        return buildMap {
+            put(ResearchSchema.Profil.JENIS_KELAMIN, jenisKelamin)
+            // Paket 3: umur angka menggantikan rentang_umur. Rentang hanya dikirim untuk pengguna lama
+            // yang belum mengisi umur (data lama tetap dibaca).
+            if (umur != null) put(ResearchSchema.Profil.UMUR, umur.toLong())
+            else put(
+                ResearchSchema.Profil.RENTANG_UMUR,
+                UserPreferencesManager.ageRange.value?.code?.takeIf { it in ResearchSchema.Profil.RENTANG_UMUR_VALUES }
+            )
+            put(ResearchSchema.Profil.STATUS_AKTIVITAS, UserPreferencesManager.statusAktivitas.value?.code)
+            put(ResearchSchema.Profil.PILIHAN_AWAL, ResearchSchema.Profil.normalisasiPilihanAwal(UserPreferencesManager.pilihanAwal.value))
+            // Domisili hanya bila ada (null tidak dikirim supaya isian di server tidak terhapus).
+            if (d != null) {
+                put(ResearchSchema.Profil.DOMISILI_KABKOTA, d.kabkota?.take(ResearchSchema.Profil.NAMA_WILAYAH_MAKS))
+                put(ResearchSchema.Profil.PROVINSI, d.provinsi?.take(ResearchSchema.Profil.NAMA_WILAYAH_MAKS))
+                put(ResearchSchema.Profil.NEGARA, d.negara?.take(ResearchSchema.Profil.NAMA_WILAYAH_MAKS))
+                put(ResearchSchema.Profil.SUMBER_DOMISILI, d.sumber)
+            }
+            put(ResearchSchema.Profil.IZIN_LOKASI, com.islami.Aha.util.LocationHelper.hasLocationPermission(context))
+            put(ResearchSchema.Profil.IZIN_NOTIFIKASI, izinNotifikasi())
+            statusLogin()?.let { put(ResearchSchema.Profil.STATUS_LOGIN, it) }
+        }
+    }
+
+    private fun izinNotifikasi(): Boolean =
+        runCatching { androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(false)
+
+    /** Jenis akun saat ini (google / email / anonim), null bila belum ada akun Firebase. */
+    fun statusLogin(): String? {
+        val user = auth?.currentUser ?: return null
+        return ResearchSchema.Profil.statusLogin(user.isAnonymous, user.providerData.map { it.providerId })
+    }
+
+    /** Paket 3: ikut penelitian hanya untuk akun Google/email (bukan anonim, bukan tamu tanpa akun). */
+    fun akunBolehIkutPenelitian(): Boolean = statusLogin().let {
+        it == ResearchSchema.Profil.LOGIN_GOOGLE || it == ResearchSchema.Profil.LOGIN_EMAIL
+    }
+
+    /** Paket 3: umur >= 18 (pengguna lama tanpa umur: dari rentangnya). */
+    fun umurBolehIkutPenelitian(): Boolean =
+        ResearchSchema.Profil.bolehIkutPenelitian(UserPreferencesManager.umur.value, UserPreferencesManager.ageRange.value?.code)
+
+    // ---------- Paket 3: domisili ----------
+
+    val domisili by lazy { com.islami.Aha.data.domisili.DomisiliStore(sharedPreferences) }
+
+    /**
+     * Domisili dari lokasi terakhir HP (yang sudah dipakai untuk jadwal sholat), di-reverse-geocode di HP
+     * menjadi kab/kota, provinsi, negara. Koordinat tidak disimpan dan tidak dikirim. Hanya untuk peserta
+     * penelitian, hanya bila izin lokasi ada, dan paling sering seminggu sekali (kecuali [paksa]).
+     * @return true bila domisili berubah.
+     */
+    suspend fun perbaruiDomisiliGps(nowMs: Long = System.currentTimeMillis(), paksa: Boolean = false): Boolean {
+        if (researchConsent() != true) return false
+        if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context)) return false
+        if (!paksa && !domisili.perluPerbaruiGps(nowMs)) return false
+        val lokasi = com.islami.Aha.util.LocationHelper.getCachedLocationQuick(context) ?: return false
+        if (!android.location.Geocoder.isPresent()) return false
+        val alamat = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                android.location.Geocoder(context, java.util.Locale.forLanguageTag("id-ID"))
+                    .getFromLocation(lokasi.latitude, lokasi.longitude, 1)?.firstOrNull()
+            }.getOrNull()
+        } ?: return false
+        val baru = com.islami.Aha.data.domisili.DomisiliAlamat.dariAlamat(
+            alamat.subAdminArea, alamat.locality, alamat.adminArea, alamat.countryName, nowMs
+        ) ?: return false
+        val lama = domisili.baca()
+        domisili.simpan(baru)
+        val berubah = lama?.copy(diperbaruiMs = 0) != baru.copy(diperbaruiMs = 0)
+        if (berubah) scheduleUpload()
+        return berubah
+    }
+
+    /** Pilihan manual (izin lokasi ditolak): provinsi lalu kab/kota dari daftar wilayah Indonesia. */
+    fun simpanDomisiliManual(provinsi: String, kabkota: String, nowMs: Long = System.currentTimeMillis()) {
+        domisili.simpan(
+            com.islami.Aha.data.domisili.Domisili(
+                kabkota = kabkota, provinsi = provinsi, negara = com.islami.Aha.data.domisili.WilayahIndonesia.NEGARA,
+                sumber = ResearchSchema.Profil.SUMBER_MANUAL, diperbaruiMs = nowMs
+            )
         )
+        scheduleUpload()
     }
 
     /**
@@ -1079,13 +1200,7 @@ class ResearchLogRepository @Inject constructor(
         val ref = db.collection(ResearchSchema.COLLECTION_USERS).document(uid)
         val sidik = withTimeout(WRITE_TIMEOUT_MS) {
             val snap = ref.get(Source.SERVER).await()
-            if (snap.exists()) {
-                pulihkanProfilKosong(
-                    rentangUmur = snap.getString(ResearchSchema.Profil.RENTANG_UMUR),
-                    statusAktivitas = snap.getString(ResearchSchema.Profil.STATUS_AKTIVITAS),
-                    pilihanAwal = (snap.get(ResearchSchema.Profil.PILIHAN_AWAL) as? List<*>)?.filterIsInstance<String>()
-                )
-            }
+            if (snap.exists()) pulihkanProfilKosong(snap)
             val isi = isiProfilPenelitian() ?: return@withTimeout null
             val tulis = buildMap<String, Any?> {
                 // Kunci profil wajib ada walau bernilai null (rules: hasAll).
@@ -1157,18 +1272,43 @@ class ResearchLogRepository @Inject constructor(
             val snap = withTimeout(WRITE_TIMEOUT_MS) {
                 db.collection(ResearchSchema.COLLECTION_USERS).document(uid).get(Source.SERVER).await()
             }
-            if (snap.exists()) {
-                pulihkanProfilKosong(
-                    rentangUmur = snap.getString(ResearchSchema.Profil.RENTANG_UMUR),
-                    statusAktivitas = snap.getString(ResearchSchema.Profil.STATUS_AKTIVITAS),
-                    pilihanAwal = (snap.get(ResearchSchema.Profil.PILIHAN_AWAL) as? List<*>)?.filterIsInstance<String>()
-                )
-            }
+            if (snap.exists()) pulihkanProfilKosong(snap)
         }
     }
 
+    private fun pulihkanProfilKosong(snap: com.google.firebase.firestore.DocumentSnapshot) {
+        pulihkanProfilKosong(
+            rentangUmur = snap.getString(ResearchSchema.Profil.RENTANG_UMUR),
+            statusAktivitas = snap.getString(ResearchSchema.Profil.STATUS_AKTIVITAS),
+            pilihanAwal = (snap.get(ResearchSchema.Profil.PILIHAN_AWAL) as? List<*>)?.filterIsInstance<String>(),
+            umur = snap.getLong(ResearchSchema.Profil.UMUR)?.toInt(),
+            domisiliServer = snap.getString(ResearchSchema.Profil.SUMBER_DOMISILI)
+                ?.takeIf { it in ResearchSchema.Profil.SUMBER_DOMISILI_VALUES }
+                ?.let { sumber ->
+                    com.islami.Aha.data.domisili.Domisili(
+                        kabkota = snap.getString(ResearchSchema.Profil.DOMISILI_KABKOTA),
+                        provinsi = snap.getString(ResearchSchema.Profil.PROVINSI),
+                        negara = snap.getString(ResearchSchema.Profil.NEGARA),
+                        sumber = sumber,
+                        // Waktu tidak dikirim ke server: GPS dianggap perlu diperbarui.
+                        diperbaruiMs = 0L
+                    )
+                }
+        )
+    }
+
     /** Isi pilihan lokal yang masih kosong dengan nilai dari server; nilai lokal yang ada menang. */
-    internal fun pulihkanProfilKosong(rentangUmur: String?, statusAktivitas: String?, pilihanAwal: List<String>?) {
+    internal fun pulihkanProfilKosong(
+        rentangUmur: String?,
+        statusAktivitas: String?,
+        pilihanAwal: List<String>?,
+        umur: Int? = null,
+        domisiliServer: com.islami.Aha.data.domisili.Domisili? = null
+    ) {
+        if (UserPreferencesManager.umur.value == null && umur != null && umur in ResearchSchema.Profil.UMUR_MIN..ResearchSchema.Profil.UMUR_MAKS) {
+            UserPreferencesManager.setUmur(umur, UserPreferencesManager.guardianOk.value)
+        }
+        if (domisili.baca() == null && domisiliServer != null) domisili.simpan(domisiliServer)
         if (UserPreferencesManager.ageRange.value == null) {
             com.islami.Aha.util.AgeRange.fromCode(rentangUmur)?.let {
                 UserPreferencesManager.setAgeRange(it, UserPreferencesManager.guardianOk.value)

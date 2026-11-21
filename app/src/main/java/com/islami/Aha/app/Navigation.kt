@@ -161,7 +161,8 @@ fun AhaNavHost(
                     // Entri baru: buka Add Habit langsung di kategori Dzikir.
                     navController.currentBackStackEntry?.savedStateHandle?.set(ADD_HABIT_KATEGORI_KEY, "dzikir")
                 },
-                onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) }
             )
         }
 
