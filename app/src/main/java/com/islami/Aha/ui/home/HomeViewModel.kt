@@ -137,6 +137,10 @@ class HomeViewModel @Inject constructor(
             }
         }
 
+    // Dideklarasikan sebelum init: kolektor Mode Cuti di init bisa langsung berjalan (Main.immediate).
+    private val modeCutiMutex = kotlinx.coroutines.sync.Mutex()
+    private var antreanTanyaHaid: List<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu> = emptyList()
+
     init {
         featureConfigRepository.refresh()
         refreshAuthState()
@@ -1287,9 +1291,6 @@ class HomeViewModel @Inject constructor(
     }
 
     // ---------- Mode Cuti per jam (Paket 2) ----------
-
-    private val modeCutiMutex = kotlinx.coroutines.sync.Mutex()
-    private var antreanTanyaHaid: List<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu> = emptyList()
 
     private suspend fun jalankanSinkronModeCuti() {
         if (!modeCutiMutex.tryLock()) return
