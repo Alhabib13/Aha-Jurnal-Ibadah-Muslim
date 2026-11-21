@@ -42,7 +42,8 @@ class MigrationTest {
         AppDatabase.MIGRATION_15_16,
         AppDatabase.MIGRATION_16_17,
         AppDatabase.MIGRATION_17_18,
-        AppDatabase.MIGRATION_18_19
+        AppDatabase.MIGRATION_18_19,
+        AppDatabase.MIGRATION_19_20
     )
 
     @get:Rule
@@ -605,6 +606,33 @@ class MigrationTest {
             assertEquals("otomatis_mode_cuti", row.sumberPencatatan)
             assertTrue(row.isSynced)
             assertEquals(null, row.kasusBatasCuti)
+        }
+    }
+
+    // ---------- 19 -> 20: kolom jamAdzan (udzur Mode Cuti), baris lama utuh dengan NULL ----------
+
+    @Test
+    fun migrate19To20_addsJamAdzan_rowsUntouched() {
+        val name = "migration-19-20"
+        helper.createDatabase(name, 19).apply {
+            insert(this, "research_logs", "slotKey" to "${day(1)}_sholat_wajib_ashar",
+                "tanggal" to day(1), "jenisIbadah" to "sholat_wajib", "namaDetail" to "ashar", "namaDetailAsli" to null,
+                "status" to "udzur", "jumlah" to null, "jilid" to null, "jamPencatatan" to null,
+                "sumberPencatatan" to "otomatis_mode_cuti", "ownerUid" to null, "isSynced" to 1L, "updatedAt" to 6L,
+                "jumlahAyat" to null, "juz" to null, "offsetWaktu" to "+07:00", "selisihMenitDariAdzan" to null,
+                "modePencatatan" to null, "waktuDzikir" to null, "targetHitungan" to null, "durasiDetik" to null,
+                "jadwalTidakTersedia" to null, "keteranganWaktu" to null, "alasanTertinggal" to null,
+                "caraSholat" to null, "terkaitSholat" to null, "kasusBatasCuti" to "suci_di_tengah_waktu")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 20, true, AppDatabase.MIGRATION_19_20).use { db ->
+            assertEquals(1L, scalar(db, "SELECT COUNT(*) FROM research_logs WHERE jamAdzan IS NULL"))
+        }
+        withRoom(name) { room ->
+            val row = runBlocking { room.researchLogDao().getAll() }.single()
+            assertEquals("suci_di_tengah_waktu", row.kasusBatasCuti)
+            assertTrue(row.isSynced)
+            assertEquals(null, row.jamAdzan)
         }
     }
 }

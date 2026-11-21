@@ -230,4 +230,28 @@ class ModeCutiPerJamRepoTest {
         assertTrue(baris().isNotEmpty())
         assertTrue(baris().all { it.jadwalTidakTersedia == null })
     }
+
+    @Test
+    fun udzurMenyimpanJamAdzan(): Unit = runBlocking {
+        repo.periodeCuti.mulai(ms("${t8}T16:00"), ms("${t8}T21:00"))
+        repo.sinkronModeCuti(true, nowMs = ms("${t8}T21:00"))
+        // Maghrib 17:51, Isya 19:05 (jadwal tersimpan).
+        assertEquals(ms("${t8}T17:51"), baris().single { it.namaDetail == Detail.MAGHRIB }.jamAdzan)
+        assertEquals(ms("${t8}T19:05"), baris().single { it.namaDetail == Detail.ISYA }.jamAdzan)
+        assertTrue(repo.jawabBelumSholatSebelumHaid(t8, Detail.ASHAR, nowMs = ms("${t8}T21:01")))
+        assertEquals(ms("${t8}T15:02"), baris().single { it.namaDetail == Detail.ASHAR }.jamAdzan)
+    }
+
+    @Test
+    fun izinLokasiDitolak_negaraDariJaringan_manualTidakDitimpa(): Unit = runBlocking {
+        assertTrue(repo.isiNegaraDariJaringan(1000L, kodeNegara = "id"))
+        val d = repo.domisili.baca()!!
+        assertEquals("Indonesia", d.negara)
+        assertNull(d.kabkota)
+        assertEquals(ResearchSchema.Profil.SUMBER_JARINGAN, d.sumber)
+        assertTrue(!repo.isiNegaraDariJaringan(2000L, kodeNegara = "id")) // tidak berubah
+        repo.simpanDomisiliManual("Jawa Timur", "Kota Kediri", nowMs = 3000L)
+        assertTrue(!repo.isiNegaraDariJaringan(4000L, kodeNegara = "my"))
+        assertEquals("Kota Kediri", repo.domisili.baca()!!.kabkota)
+    }
 }

@@ -78,6 +78,7 @@ KOLOM_LOG = [
     # Paket 2.
     "kasus_batas_cuti",
     "jadwal_tidak_tersedia",
+    "jam_adzan",
 ]
 
 ALASAN_DIKECUALIKAN = "dikecualikan (akun uji/peneliti)"
@@ -250,8 +251,9 @@ PUASA_BUKAN_SUNNAH = {"ramadan", "qadha", "nazar"}
 TERAPKAN_ATURAN_KASUS_BATAS = True
 MENIT_MINIMAL = 10          # SEMENTARA: menunggu jawaban pakar.
 STATUS_WAJIB = "tidak"
-# Jam adzan tidak ikut terkirim untuk baris udzur: diperkirakan dari catatan sholat yang sama milik
-# pengguna itu (jam_pencatatan - selisih_menit_dari_adzan) paling jauh sekian hari dari tanggalnya.
+# Jam adzan: dari kolom jam_adzan baris udzur (aplikasi sejak versi ini). Data lama tanpa jam_adzan:
+# diperkirakan dari catatan sholat yang sama milik pengguna itu (jam_pencatatan - selisih_menit_dari_adzan)
+# paling jauh sekian hari dari tanggalnya.
 JENDELA_PERKIRAAN_ADZAN_HARI = 7
 
 
@@ -319,7 +321,7 @@ def terapkan_aturan_kasus_batas(logs, periode, aktif=None):
         if l.get("jenis_ibadah") == "sholat_wajib" and l.get("status") == "udzur" and kasus:
             if kasus == "haid_di_tengah_waktu":
                 laporan["haid_di_tengah_waktu"] += 1
-                adzan = perkiraan_adzan(per_uid[l["user_id"]], l["tanggal"], _waktu_sholat(l))
+                adzan = _iso(l.get("jam_adzan")) or perkiraan_adzan(per_uid[l["user_id"]], l["tanggal"], _waktu_sholat(l))
                 mulai = None
                 if adzan is not None:
                     calon = [_iso(p.get("mode_cuti_mulai")) for p in periode.get(l["user_id"], [])]
@@ -427,13 +429,14 @@ KOLOM_LOG_IBADAH = [
     "mode_pencatatan", "waktu_dzikir", "target_hitungan", "durasi_detik", "keterangan_waktu",
     "alasan_tertinggal", "cara_sholat", "terkait_sholat", "kasus_batas_cuti",
     # Tambahan (tidak ada di contoh).
-    "jadwal_tidak_tersedia", "minggu_ke", "status_asli", "aturan_fiqih", "menit_sejak_masuk", "id_log",
+    "jam_adzan", "jadwal_tidak_tersedia", "minggu_ke", "status_asli", "aturan_fiqih", "menit_sejak_masuk", "id_log",
 ]
 
 
 def baris_log_ibadah(l):
     b = {k: l.get(k) for k in KOLOM_LOG_IBADAH}
     b["jam_pencatatan"] = waktu_lokal(l.get("jam_pencatatan"), l.get("offset_waktu"))
+    b["jam_adzan"] = waktu_lokal(l.get("jam_adzan"), l.get("offset_waktu"))
     b["jadwal_tidak_tersedia"] = "ya" if l.get("jadwal_tidak_tersedia") is True else None
     b["id_log"] = l.get("_id")
     return b

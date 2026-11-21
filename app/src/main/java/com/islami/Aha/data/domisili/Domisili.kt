@@ -63,6 +63,17 @@ object DomisiliAlamat {
         nama.trim().replace(Regex("\\s+"), " ").removePrefix("Provinsi ").take(PANJANG_MAKS)
 
     private fun bersih(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Izin lokasi ditolak: hanya negara, dari kode negara SIM / jaringan ("id" -> "Indonesia"). Kab/kota
+     * dan provinsi kosong. null bila kode tidak ada / tidak dikenal.
+     */
+    fun dariKodeNegara(kodeIso: String?, nowMs: Long): Domisili? {
+        val kode = kodeIso?.trim()?.uppercase(java.util.Locale.ROOT)?.takeIf { it.length == 2 } ?: return null
+        val nama = java.util.Locale("", kode).getDisplayCountry(java.util.Locale.forLanguageTag("id-ID"))
+            .takeIf { it.isNotBlank() && !it.equals(kode, ignoreCase = true) } ?: return null
+        return Domisili(null, null, nama, ResearchSchema.Profil.SUMBER_JARINGAN, nowMs)
+    }
 }
 
 /** Domisili tersimpan di HP (prefs). Hanya diisi untuk peserta penelitian. */

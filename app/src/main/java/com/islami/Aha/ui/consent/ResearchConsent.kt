@@ -101,8 +101,9 @@ fun ResearchConsentContent(
                         "• Dzikir: cara mencatat dan target hitungan bila kamu mengaturnya.\n" +
                         "• Selisih menit antara jam mencatat dan waktu adzan, dihitung di HP.\n" +
                         "• Profil: jenis kelamin, umur, kesibukan utama, dan ibadah yang kamu centang sebagai kebiasaan di awal.\n" +
-                        "• Domisili tingkat kabupaten/kota, provinsi, dan negara. Diambil dari lokasi HP di HP-mu " +
-                        "sendiri (diperbarui seminggu sekali), atau kamu pilih sendiri bila izin lokasi tidak diberikan.\n" +
+                        "• Domisili tingkat kabupaten/kota, provinsi, dan negara, dihitung dari lokasi HP di HP-mu " +
+                        "sendiri (diperbarui seminggu sekali). Bila izin lokasi tidak diberikan, hanya negara (dari " +
+                        "jaringan HP) yang dicatat; kab/kota bisa kamu pilih sendiri di Pengaturan › Privasi & Data.\n" +
                         "• Jenis akun (Google atau email), apakah izin lokasi dan notifikasi diberikan, dan merek HP " +
                         "(untuk mengukur keandalan pengingat per merek)."
                 )

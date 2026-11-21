@@ -25,7 +25,7 @@ object ResearchSchema {
         const val DOMISILI_KABKOTA = "domisili_kabkota"
         const val PROVINSI = "provinsi"
         const val NEGARA = "negara"
-        /** [SUMBER_GPS] / [SUMBER_MANUAL]. */
+        /** [SUMBER_GPS] / [SUMBER_MANUAL] / [SUMBER_JARINGAN] (hanya negara, dari SIM/jaringan HP). */
         const val SUMBER_DOMISILI = "sumber_domisili"
         /** Izin lokasi / notifikasi diberikan saat profil terakhir dikirim (boolean). */
         const val IZIN_LOKASI = "izin_lokasi"
@@ -35,10 +35,12 @@ object ResearchSchema {
 
         const val SUMBER_GPS = "gps"
         const val SUMBER_MANUAL = "manual"
+        /** Izin lokasi ditolak: hanya negara, dari negara SIM / jaringan seluler HP (tanpa bertanya). */
+        const val SUMBER_JARINGAN = "jaringan"
         const val LOGIN_GOOGLE = "google"
         const val LOGIN_EMAIL = "email"
         const val LOGIN_ANONIM = "anonim"
-        val SUMBER_DOMISILI_VALUES = listOf(SUMBER_GPS, SUMBER_MANUAL)
+        val SUMBER_DOMISILI_VALUES = listOf(SUMBER_GPS, SUMBER_MANUAL, SUMBER_JARINGAN)
         val STATUS_LOGIN_VALUES = listOf(LOGIN_GOOGLE, LOGIN_EMAIL, LOGIN_ANONIM)
 
         /** Di bawah umur ini aplikasi tetap bisa dipakai, tetapi tidak ditawari ikut penelitian. */
@@ -185,6 +187,8 @@ object ResearchSchema {
          * haid_di_tengah_waktu / suci_di_tengah_waktu; lihat ModeCutiPerJam.
          */
         const val KASUS_BATAS_CUTI = "kasus_batas_cuti"
+        /** Opsional: jam masuk waktu (adzan) sholat yang udzur karena Mode Cuti (timestamp). */
+        const val JAM_ADZAN = "jam_adzan"
     }
 
     /** Paket 2: `users/{uid}/periode_cuti/{id}`, id = "cuti-{mulaiMs}". */

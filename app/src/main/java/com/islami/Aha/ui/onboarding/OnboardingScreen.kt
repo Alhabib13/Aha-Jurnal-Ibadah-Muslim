@@ -1,6 +1,5 @@
 package com.islami.Aha.ui.onboarding
 
-import com.islami.Aha.ui.domisili.PilihDomisili
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -66,29 +65,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.islami.Aha.R
-import com.islami.Aha.ui.consent.ResearchConsentContent
 import com.islami.Aha.ui.settings.LegalDocumentActivity
 import com.islami.Aha.util.AgeRange
 import com.islami.Aha.util.GenderProfile
 import com.islami.Aha.util.NotificationScheduler
 import com.islami.Aha.util.StatusAktivitas
 
+// Onboarding pendek: umur, kesibukan, dan persetujuan penelitian pindah ke alur "Ikut penelitian"
+// (kartu / bottom sheet di Beranda); domisili manual hanya di Privasi & Data.
 private const val HAL_SELAMAT_DATANG = 0
 private const val HAL_FITUR = 1
 private const val HAL_PROFIL = 2
-private const val HAL_USIA = 3
-private const val HAL_PERSETUJUAN = 4
-private const val HAL_PILIHAN = 5
-private const val HAL_LOKASI = 6
-private const val HAL_NOTIFIKASI = 7
-private const val JUMLAH_HAL = 8
+private const val HAL_PILIHAN = 3
+private const val HAL_LOKASI = 4
+private const val HAL_NOTIFIKASI = 5
+private const val JUMLAH_HAL = 6
 
 private val PinkCuti = Color(0xFFF48FB1)
 private val Emas = Color(0xFFE2B65A)
 
 /**
- * Onboarding: pengenalan → profil ibadah (permanen) → usia & kesibukan → persetujuan penelitian
- * → ibadah yang biasa dilakukan → izin lokasi → izin notifikasi lalu (di halaman yang sama)
+ * Onboarding (pendek, untuk semua pengguna): pengenalan → profil ibadah (permanen) → ibadah yang
+ * biasa dilakukan → izin lokasi → izin notifikasi lalu (di halaman yang sama)
  * izin "Alarm & pengingat" agar pengingat tepat waktu. Halaman tidak bisa digeser; berpindah hanya lewat tombol,
  * supaya setiap keputusan diambil dengan tindakan aktif.
  */
@@ -117,13 +115,8 @@ fun OnboardingScreen(
         }
     }
 
-    // Langkah domisili manual (di halaman Lokasi): peserta penelitian yang tidak memberi izin lokasi.
-    var tahapDomisili by rememberSaveable { mutableStateOf(false) }
-
     fun lanjut() {
-        var berikut = halaman + 1
-        // Paket 3: di bawah 18 tahun tidak ditawari ikut penelitian (keputusannya tidak dicatat).
-        if (berikut == HAL_PERSETUJUAN && !viewModel.bolehIkutPenelitian()) berikut++
+        val berikut = halaman + 1
         when {
             berikut >= JUMLAH_HAL -> selesai()
             berikut == HAL_NOTIFIKASI && !butuhIzinNotifikasi -> {
@@ -138,13 +131,7 @@ fun OnboardingScreen(
         if (NotificationScheduler.canScheduleExactAlarms(context)) selesai() else tahapAlarm = true
     }
 
-    /** Setelah langkah izin lokasi: peserta tanpa izin lokasi memilih domisili manual dulu. */
-    fun setelahIzinLokasi() {
-        if (viewModel.perluPilihDomisili(com.islami.Aha.util.LocationHelper.hasLocationPermission(context))) tahapDomisili = true
-        else lanjut()
-    }
-
-    val izinLokasi = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { setelahIzinLokasi() }
+    val izinLokasi = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { lanjut() }
     val izinNotifikasi = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { setelahIzinNotifikasi() }
     // Pengaturan sistem tidak mengembalikan hasil; apa pun pilihannya, lanjut ke akhir.
     val izinAlarm = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { selesai() }
@@ -167,33 +154,13 @@ fun OnboardingScreen(
                     onNanti = { lanjut() }
                 )
             }
-            HAL_USIA -> Kerangka(halaman) {
-                PilihUsia(onLanjut = { umur, izinWali, status -> viewModel.simpanUsia(umur, izinWali, status); lanjut() })
-            }
-            HAL_PERSETUJUAN -> Kerangka(halaman) {
-                ResearchConsentContent(
-                    onAccept = { viewModel.simpanPersetujuan(true); lanjut() },
-                    onDecline = { viewModel.simpanPersetujuan(false); lanjut() },
-                    onOpenPrivacyPolicy = {
-                        context.startActivity(
-                            Intent(context, LegalDocumentActivity::class.java)
-                                .putExtra(LegalDocumentActivity.EXTRA_DOCUMENT_TYPE, LegalDocumentActivity.DOC_PRIVACY)
-                        )
-                    }
-                )
-            }
             HAL_PILIHAN -> Kerangka(halaman, aksiKanan = "Lewati" to { lanjut() }) {
                 PilihIbadahAwal(
                     onSimpan = { pilihan -> viewModel.simpanPilihanAwal(pilihan); lanjut() },
                     onBelumAda = { viewModel.simpanPilihanAwal(emptySet()); lanjut() }
                 )
             }
-            HAL_LOKASI -> if (tahapDomisili) Kerangka(halaman) {
-                PilihDomisili(
-                    onPilih = { prov, kab -> viewModel.simpanDomisili(prov, kab); lanjut() },
-                    onLewati = { lanjut() }
-                )
-            } else Kerangka(halaman) {
+            HAL_LOKASI -> Kerangka(halaman) {
                 LayarIzin(
                     icon = Icons.Rounded.LocationOn,
                     warnaIcon = MaterialTheme.colorScheme.primary,
@@ -206,7 +173,7 @@ fun OnboardingScreen(
                     onIzinkan = {
                         izinLokasi.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
-                    onNanti = { setelahIzinLokasi() }
+                    onNanti = { lanjut() }
                 )
             }
             HAL_NOTIFIKASI -> if (tahapPanduan) Kerangka(halaman) {
@@ -571,7 +538,12 @@ internal fun ColumnScope.KonfirmasiProfilIbadah(awal: GenderProfile, onBenar: (G
 internal fun ColumnScope.PilihUsia(
     umurAwal: Int? = null,
     statusAwal: StatusAktivitas? = null,
-    onLanjut: (umur: Int, izinWali: Boolean, status: StatusAktivitas) -> Unit
+    /** false = hanya umur (peserta lama yang kesibukannya sudah terisi). */
+    tanyaStatus: Boolean = true,
+    /** Alur "Ikut penelitian": tanpa kotak izin wali (di bawah 18 tidak ditawari). */
+    tanyaIzinWali: Boolean = true,
+    labelLanjut: String = "Lanjut",
+    onLanjut: (umur: Int, izinWali: Boolean, status: StatusAktivitas?) -> Unit
 ) {
     var teksUmur by rememberSaveable { mutableStateOf(umurAwal?.toString().orEmpty()) }
     val umur = com.islami.Aha.data.research.ResearchSchema.Profil.parseUmur(teksUmur)
@@ -584,7 +556,7 @@ internal fun ColumnScope.PilihUsia(
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Umur dan kesibukanmu", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+        Text(if (tanyaStatus) "Umur dan kesibukanmu" else "Berapa umurmu?", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
         Text(
             "Cukup umur dalam tahun. Kami tidak meminta tanggal lahir.",
             fontSize = 15.sp,
@@ -607,7 +579,7 @@ internal fun ColumnScope.PilihUsia(
             ),
             modifier = Modifier.fillMaxWidth()
         )
-        if (umur != null && umur < com.islami.Aha.data.research.ResearchSchema.Profil.UMUR_MIN_PENELITIAN) {
+        if (tanyaIzinWali && umur != null && umur < com.islami.Aha.data.research.ResearchSchema.Profil.UMUR_MIN_PENELITIAN) {
             Row(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier
@@ -626,21 +598,22 @@ internal fun ColumnScope.PilihUsia(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text("Kesibukan utamamu saat ini", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        StatusAktivitas.entries.forEach { s ->
-            BarisPilihan(s.label, status == s) { status = s }
+        if (tanyaStatus) {
+            Spacer(Modifier.height(12.dp))
+            Text("Kesibukan utamamu saat ini", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            StatusAktivitas.entries.forEach { s ->
+                BarisPilihan(s.label, status == s) { status = s }
+            }
         }
     }
     Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
         TombolUtama(
-            "Lanjut",
+            labelLanjut,
             onClick = {
                 val u = umur
-                val kesibukan = status
-                if (u != null && kesibukan != null) onLanjut(u, izinWali, kesibukan)
+                if (u != null && (status != null || !tanyaStatus)) onLanjut(u, izinWali, status)
             },
-            enabled = umur != null && status != null
+            enabled = umur != null && (status != null || !tanyaStatus)
         )
     }
 }

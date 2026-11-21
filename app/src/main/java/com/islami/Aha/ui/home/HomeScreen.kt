@@ -1,6 +1,5 @@
 package com.islami.Aha.ui.home
 
-import com.islami.Aha.ui.domisili.PilihDomisili
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -131,6 +130,7 @@ fun HomeScreen(
     var showLocationPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var showLocationServiceDialog by rememberSaveable { mutableStateOf(false) }
     var lengkapiProfilDibuka by rememberSaveable { mutableStateOf(false) }
+    var alurIkutDibuka by rememberSaveable { mutableStateOf(false) }
     var hasPromptedLocationPermission by rememberSaveable { mutableStateOf(false) }
     var hasPromptedLocationService by rememberSaveable { mutableStateOf(false) }
     var hasAutoRequestedLocationPermission by rememberSaveable { mutableStateOf(false) }
@@ -278,21 +278,13 @@ fun HomeScreen(
             onLengkapiProfil = { lengkapiProfilDibuka = true },
             onTundaLengkapiProfil = viewModel::tundaLengkapiProfil,
             onTautkanAkun = onNavigateToLogin,
+            onIkutPenelitian = { alurIkutDibuka = true },
+            onTundaIkutPenelitian = viewModel::tundaKartuAjakan,
             onJadikanHabitPuasa = viewModel::jadikanHabitPuasa
         )
 
         if (lengkapiProfilDibuka) {
-            androidx.compose.ui.window.Dialog(
-                onDismissRequest = { lengkapiProfilDibuka = false },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-            ) {
-                androidx.compose.foundation.layout.Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                ) {
+            com.islami.Aha.ui.components.DialogLayarPenuh(onDismissRequest = { lengkapiProfilDibuka = false }) {
                     androidx.compose.material3.TextButton(
                         onClick = { lengkapiProfilDibuka = false },
                         modifier = Modifier.padding(start = 8.dp, top = 4.dp)
@@ -301,8 +293,6 @@ fun HomeScreen(
                     // Yang dulu melewati "Profil ibadahmu": jenis kelamin dipilih dulu.
                     val perluKonfirmasi = uiState.konfirmasiGender
                     var genderDitegaskan by rememberSaveable { mutableStateOf<String?>(null) }
-                    // Paket 3: setelah umur & kesibukan, peserta tanpa izin lokasi memilih domisili.
-                    var usiaSelesai by rememberSaveable { mutableStateOf(false) }
                     if (perluKonfirmasi != null && genderDitegaskan == null) {
                         KonfirmasiProfilIbadah(awal = perluKonfirmasi, onBenar = { genderDitegaskan = it.name })
                     } else if (uiState.pilihGender && genderDitegaskan == null) {
@@ -310,39 +300,28 @@ fun HomeScreen(
                             onSimpan = { gender ->
                                 if (uiState.usiaLengkap) {
                                     viewModel.simpanJenisKelamin(gender)
-                                    if (!uiState.perluPilihDomisili) lengkapiProfilDibuka = false
-                                    else usiaSelesai = true
+                                    lengkapiProfilDibuka = false
                                 } else {
                                     genderDitegaskan = gender.name
                                 }
                             },
                             onNanti = { lengkapiProfilDibuka = false }
                         )
-                    } else if (!usiaSelesai && (!uiState.usiaLengkap || genderDitegaskan != null)) {
+                    } else {
+                        // Peserta lama: cukup umur (kesibukan hanya ditanya bila masih kosong).
+                        val statusAwal = com.islami.Aha.util.UserPreferencesManager.statusAktivitas.value
                         PilihUsia(
                             umurAwal = com.islami.Aha.util.UserPreferencesManager.umur.value,
-                            statusAwal = com.islami.Aha.util.UserPreferencesManager.statusAktivitas.value,
+                            statusAwal = statusAwal,
+                            tanyaStatus = statusAwal == null,
+                            labelLanjut = "Simpan",
                             onLanjut = { umur, izinWali, status ->
                                 val gender = genderDitegaskan?.let { com.islami.Aha.util.GenderProfile.valueOf(it) }
                                 viewModel.simpanLengkapiProfil(umur, izinWali, status, gender)
-                                if (uiState.perluPilihDomisili &&
-                                    umur >= com.islami.Aha.data.research.ResearchSchema.Profil.UMUR_MIN_PENELITIAN
-                                ) usiaSelesai = true
-                                else lengkapiProfilDibuka = false
+                                lengkapiProfilDibuka = false
                             }
                         )
-                    } else if (uiState.perluPilihDomisili) {
-                        PilihDomisili(
-                            onPilih = { prov, kab ->
-                                viewModel.simpanDomisiliManual(prov, kab)
-                                lengkapiProfilDibuka = false
-                            },
-                            onLewati = { lengkapiProfilDibuka = false }
-                        )
-                    } else {
-                        androidx.compose.runtime.LaunchedEffect(Unit) { lengkapiProfilDibuka = false }
                     }
-                }
             }
         }
 
@@ -394,10 +373,10 @@ fun HomeScreen(
             null -> Unit
         }
 
-        if (uiState.showResearchNotice) {
-            com.islami.Aha.ui.consent.ResearchConsentDialog(
-                onAccept = { viewModel.decideResearchConsent(true) },
-                onDecline = { viewModel.decideResearchConsent(false) },
+        if (alurIkutDibuka) {
+            AlurIkutPenelitian(
+                viewModel = viewModel,
+                onTutup = { alurIkutDibuka = false },
                 onOpenPrivacyPolicy = {
                     context.startActivity(
                         android.content.Intent(context, com.islami.Aha.ui.settings.LegalDocumentActivity::class.java).apply {
@@ -408,6 +387,21 @@ fun HomeScreen(
                         }
                     )
                 }
+            )
+        }
+
+        // Ajakan setelah mencentang satu ibadah, tidak bertabrakan dengan pertanyaan sholat / Mode Cuti.
+        val ajakan = uiState.ajakanSheet
+        if (ajakan != null && uiState.pertanyaanSholat == null && uiState.dialogModeCuti == null &&
+            uiState.pertanyaanCuti == null && !uiState.showKhatamDialog && !alurIkutDibuka && !lengkapiProfilDibuka
+        ) {
+            com.islami.Aha.ui.home.components.AjakanPenelitianSheet(
+                jenis = ajakan,
+                onAksi = {
+                    viewModel.tutupAjakanSheet()
+                    if (ajakan == AjakanPenelitian.IKUT) alurIkutDibuka = true else lengkapiProfilDibuka = true
+                },
+                onNanti = viewModel::tutupAjakanSheet
             )
         }
 
@@ -617,6 +611,8 @@ fun HomeScreenContent(
     onLengkapiProfil: () -> Unit = {},
     onTundaLengkapiProfil: () -> Unit = {},
     onTautkanAkun: () -> Unit = {},
+    onIkutPenelitian: () -> Unit = {},
+    onTundaIkutPenelitian: () -> Unit = {},
     onJadikanHabitPuasa: (com.islami.Aha.util.PuasaMendatang.Entri) -> Unit = {}
 ) {
     if (uiState.isLoading) {
@@ -691,6 +687,14 @@ fun HomeScreenContent(
                         message = uiState.syncNoticeMessage.ifBlank {
                             stringResource(R.string.offline_sync_notice_default)
                         }
+                    )
+                }
+            }
+
+            if (uiState.tampilKartuIkut) {
+                item {
+                    com.islami.Aha.ui.home.components.AjakanPenelitianBanner(
+                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian
                     )
                 }
             }

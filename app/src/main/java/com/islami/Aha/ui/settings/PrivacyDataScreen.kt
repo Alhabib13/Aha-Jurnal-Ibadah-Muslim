@@ -347,6 +347,8 @@ fun PrivacyDataScreen(
                                     d == null -> if (uiState.izinLokasi) "Belum terbaca. Ketuk untuk membaca dari lokasi HP." else "Belum diisi. Ketuk untuk memilih."
                                     d.sumber == com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_GPS ->
                                         "${d.label} · dari lokasi HP, diperbarui otomatis tiap minggu"
+                                    d.sumber == com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_JARINGAN ->
+                                        "${d.label} · dari jaringan HP; kab/kota belum diisi. Ketuk untuk memilih."
                                     else -> "${d.label} · dipilih manual"
                                 },
                                 fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -431,22 +433,12 @@ fun PrivacyDataScreen(
     }
 
     if (uiState.pilihDomisiliDibuka) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = viewModel::tutupPilihDomisili,
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
-            ) {
+        com.islami.Aha.ui.components.DialogLayarPenuh(onDismissRequest = viewModel::tutupPilihDomisili) {
                 TextButton(onClick = viewModel::tutupPilihDomisili, modifier = Modifier.padding(start = 8.dp, top = 4.dp)) { Text("Tutup") }
                 PilihDomisili(
                     onPilih = { prov, kab -> viewModel.simpanDomisiliManual(prov, kab) },
                     onLewati = null
                 )
-            }
         }
     }
 

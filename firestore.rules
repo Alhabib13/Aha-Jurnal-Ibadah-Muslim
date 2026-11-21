@@ -126,7 +126,8 @@ service cloud.firestore {
   // Paket 3 (semua opsional; versi lama tidak mengirimnya). Sama dengan ResearchSchema.Profil.
   //   umur: angka tahun, peserta minimal 18 (di bawah 18 tidak ditawari ikut penelitian).
   //   domisili_kabkota / provinsi / negara: nama wilayah (reverse geocoding di HP atau pilih manual),
-  //     tanpa koordinat. sumber_domisili: gps / manual.
+  //     tanpa koordinat. sumber_domisili: gps / manual / jaringan (izin lokasi ditolak: hanya negara
+  //     dari SIM/jaringan HP).
   //   izin_lokasi / izin_notifikasi: boolean. status_login: google / email / anonim.
   function profilFieldsPaket3() {
     return ["rentang_umur", "umur", "domisili_kabkota", "provinsi", "negara", "sumber_domisili",
@@ -143,7 +144,7 @@ service cloud.firestore {
         && namaWilayahSah(data, "domisili_kabkota")
         && namaWilayahSah(data, "provinsi")
         && namaWilayahSah(data, "negara")
-        && (!("sumber_domisili" in data) || data.sumber_domisili in ["gps", "manual"])
+        && (!("sumber_domisili" in data) || data.sumber_domisili in ["gps", "manual", "jaringan"])
         && (!("izin_lokasi" in data) || data.izin_lokasi is bool)
         && (!("izin_notifikasi" in data) || data.izin_notifikasi is bool)
         && (!("status_login" in data) || data.status_login in ["google", "email", "anonim"]);
@@ -503,7 +504,7 @@ service cloud.firestore {
   }
 
   function validLog(data, logId) {
-    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia", "kasus_batas_cuti"]).concat(logFieldsPaket1()))
+    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia", "kasus_batas_cuti", "jam_adzan"]).concat(logFieldsPaket1()))
         && data.keys().hasAll(logFields())
         && data.user_id == request.auth.uid
         && data.tanggal is string
@@ -525,7 +526,19 @@ service cloud.firestore {
         && validJadwalTidakTersedia(data)
         && validPaket1(data)
         && validKasusBatasCuti(data)
+        && validJamAdzan(data)
         && (data.jenis_ibadah == "dzikir" || dzikirFieldsKosong(data));
+  }
+
+  // jam_adzan (opsional): jam masuk waktu sholat wajib yang udzur karena Mode Cuti; dipakai aturan
+  // kasus batas di skrip ekspor. Tidak boleh di masa depan lebih dari sehari.
+  function validJamAdzan(data) {
+    return !("jam_adzan" in data)
+        || (data.jam_adzan is timestamp
+            && data.jam_adzan <= request.time + duration.value(1, "d")
+            && data.jenis_ibadah == "sholat_wajib"
+            && data.status == "udzur"
+            && data.sumber_pencatatan in ["otomatis_mode_cuti", "konfirmasi_mode_cuti"]);
   }
 
   function validPeriodeCuti(docId, data) {

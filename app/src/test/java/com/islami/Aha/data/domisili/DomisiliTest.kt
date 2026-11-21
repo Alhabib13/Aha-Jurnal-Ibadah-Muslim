@@ -69,4 +69,17 @@ class DomisiliTest {
         assertEquals(listOf("Kota X"), w.provinsi.single().kabkota)
         assertFalse(w.contoh)
     }
+
+    @Test
+    fun `izin lokasi ditolak - negara dari kode SIM atau jaringan`() {
+        val d = DomisiliAlamat.dariKodeNegara("id", 5L)!!
+        assertEquals("Indonesia", d.negara)
+        assertNull(d.kabkota)
+        assertNull(d.provinsi)
+        assertEquals(ResearchSchema.Profil.SUMBER_JARINGAN, d.sumber)
+        assertEquals("Malaysia", DomisiliAlamat.dariKodeNegara(" MY ", 5L)!!.negara)
+        assertNull(DomisiliAlamat.dariKodeNegara("", 5L))
+        assertNull(DomisiliAlamat.dariKodeNegara(null, 5L))
+        assertNull(DomisiliAlamat.dariKodeNegara("idn", 5L))
+    }
 }

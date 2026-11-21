@@ -92,18 +92,40 @@ class HomeViewModel @Inject constructor(
             status: com.islami.Aha.util.StatusAktivitas?,
             hariIni: Long,
             ditundaSampai: Long,
-            perluKonfirmasiGender: Boolean = false,
-            /** Paket 3: peserta tanpa domisili dan tanpa izin lokasi -> pilih manual. */
-            domisiliKosong: Boolean = false
+            perluKonfirmasiGender: Boolean = false
         ): Boolean = hariIni >= ditundaSampai && (
             // Pengguna dari v1.1.1: jenis kelamin ditegaskan sekali sebelum dikunci.
             perluKonfirmasiGender ||
-                (setujuPenelitian == true && (genderKosong || umur == null || status == null || domisiliKosong))
+                (setujuPenelitian == true && (genderKosong || umur == null || status == null))
             )
 
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_LENGKAPI_PROFIL_DITUNDA = "lengkapi_profil_ditunda_sampai"
+        /** Kartu "Ikut penelitian" disembunyikan sampai hari ini ("Nanti" di kartu = 7 hari). */
+        private const val KEY_AJAKAN_KARTU_DITUNDA = "ajakan_penelitian_kartu_ditunda_sampai"
+        /** Bottom sheet ajakan: berapa kali sudah tampil, dan disembunyikan sampai hari ini. */
+        private const val KEY_AJAKAN_SHEET_JUMLAH = "ajakan_penelitian_sheet_jumlah"
+        private const val KEY_AJAKAN_SHEET_DITUNDA = "ajakan_penelitian_sheet_ditunda_sampai"
+        /** Bottom sheet ajakan paling banyak muncul sekian kali; setelah itu hanya kartu. */
+        const val AJAKAN_SHEET_MAKS = 3
+        /** "Nanti saja" (atau menutup sheet) menunda sekian hari. */
+        const val AJAKAN_SHEET_TUNDA_HARI = 3L
+
+        /**
+         * Ajakan penelitian untuk pengguna ini, atau null: belum memutuskan (dan umurnya tidak diketahui
+         * kurang dari 18) -> [AjakanPenelitian.IKUT]; peserta yang belum punya umur -> LENGKAPI_UMUR.
+         * Yang menolak tidak diajak lagi (bisa ikut dari Privasi & Data).
+         */
+        fun jenisAjakan(setuju: Boolean?, umurBoleh: Boolean, umur: Int?): AjakanPenelitian? = when {
+            setuju == null && umurBoleh -> AjakanPenelitian.IKUT
+            setuju == true && umur == null -> AjakanPenelitian.LENGKAPI_UMUR
+            else -> null
+        }
+
+        /** Bottom sheet boleh muncul? Belum [AJAKAN_SHEET_MAKS] kali dan tidak sedang ditunda. */
+        fun bolehTampilSheet(jumlah: Int, ditundaSampai: Long, hariIni: Long): Boolean =
+            jumlah < AJAKAN_SHEET_MAKS && hariIni >= ditundaSampai
         private const val KEY_PRAYER_TIME_SOURCE = "prayer_time_source"
         private const val KEY_PRAYER_TIME_LAST_SYNC_AT = "prayer_time_last_sync_at"
         private const val PRAYER_TIME_SOURCE_DEFAULT = "DEFAULT"
@@ -172,7 +194,7 @@ class HomeViewModel @Inject constructor(
         loadHabits()
         observeResearchIbadah()
         launchSafely("leburDzikirSetelahSholat") { dzikirHabitRepository.leburDzikirSetelahSholat() }
-        _uiState.update { it.copy(showResearchNotice = tawarkanPenelitian()) }
+        hitungLengkapiProfil()
         startPeriodicHomeUpdates()
         perbaruiDomisiliGps()
         loadDailyIslamicContent()
@@ -817,7 +839,10 @@ class HomeViewModel @Inject constructor(
                 jawabanTerlambat = jawabanTerlambat,
                 caraSholat = if (willComplete) researchLogRepository.caraSholatTerakhir() else null
             ) ?: return@launch
-            if (willComplete) com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
+            if (willComplete) {
+                com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
+                setelahMencentang()
+            }
             val syncStatus = hasil.syncStatus
             if (syncStatus.hasIssue) {
                 showSyncNotice(syncStatus.userMessage ?: DEFAULT_OFFLINE_NOTICE)
@@ -1002,21 +1027,57 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Layar persetujuan penelitian ditampilkan? Belum memutuskan DAN umurnya boleh ikut (Paket 3: di bawah
-     * 18 tahun aplikasi tetap bisa dipakai, tetapi tidak ditawari ikut penelitian).
-     */
-    private fun tawarkanPenelitian(): Boolean =
-        !researchLogRepository.hasDecidedConsent() && researchLogRepository.umurBolehIkutPenelitian()
-
-    /**
      * Keputusan atas persetujuan penelitian (Setuju / Tidak). Fitur tetap berjalan apa pun pilihannya.
      * Paket 3: setuju tanpa akun Google/email -> diminta menautkan akun dulu (catatan menunggu di HP).
      */
     fun decideResearchConsent(setuju: Boolean) {
         researchLogRepository.setResearchConsent(setuju)
         _uiState.update {
-            it.copy(showResearchNotice = false, tampilTautkanAkun = setuju && !researchLogRepository.akunBolehIkutPenelitian())
+            it.copy(tampilTautkanAkun = setuju && !researchLogRepository.akunBolehIkutPenelitian(), ajakanSheet = null)
         }
+        if (setuju) perbaruiDomisiliGps()
+        hitungLengkapiProfil()
+    }
+
+    /**
+     * Alur "Ikut penelitian", langkah umur & kesibukan (sebelum layar persetujuan).
+     * @return false bila di bawah 18 tahun: alur berhenti, persetujuan tidak ditanyakan.
+     */
+    fun simpanUmurPenelitian(umur: Int, status: com.islami.Aha.util.StatusAktivitas?): Boolean {
+        UserPreferencesManager.setUmur(umur, guardianOk = false)
+        if (status != null) UserPreferencesManager.setStatusAktivitas(status)
+        researchLogRepository.scheduleUpload()
+        hitungLengkapiProfil()
+        if (!researchLogRepository.umurBolehIkutPenelitian()) {
+            showSnackbar("Terima kasih. Penelitian ini untuk usia 18 tahun ke atas; aplikasi tetap bisa dipakai penuh.")
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Dipanggil setelah pengguna selesai mencentang satu ibadah: bottom sheet ajakan disiapkan bila ada
+     * ajakan dan belum melewati batas (tampil di layar setelah pertanyaan sholat lain selesai).
+     */
+    private fun setelahMencentang() {
+        val jenis = _uiState.value.ajakanPenelitian ?: return
+        if (_uiState.value.ajakanSheet != null) return
+        val hariIni = java.time.LocalDate.now().toEpochDay()
+        val jumlah = sharedPreferences.getInt(KEY_AJAKAN_SHEET_JUMLAH, 0)
+        if (!bolehTampilSheet(jumlah, sharedPreferences.getLong(KEY_AJAKAN_SHEET_DITUNDA, 0L), hariIni)) return
+        // Dihitung saat disiapkan; apa pun jawabannya, sheet berikutnya paling cepat 3 hari lagi.
+        sharedPreferences.edit()
+            .putInt(KEY_AJAKAN_SHEET_JUMLAH, jumlah + 1)
+            .putLong(KEY_AJAKAN_SHEET_DITUNDA, hariIni + AJAKAN_SHEET_TUNDA_HARI)
+            .apply()
+        _uiState.update { it.copy(ajakanSheet = jenis) }
+    }
+
+    fun tutupAjakanSheet() = _uiState.update { it.copy(ajakanSheet = null) }
+
+    /** "Nanti" di kartu ajakan ikut penelitian: kartu disembunyikan 7 hari. */
+    fun tundaKartuAjakan() {
+        sharedPreferences.edit().putLong(KEY_AJAKAN_KARTU_DITUNDA, java.time.LocalDate.now().toEpochDay() + 7).apply()
         hitungLengkapiProfil()
     }
 
@@ -1025,7 +1086,8 @@ class HomeViewModel @Inject constructor(
     private fun hitungLengkapiProfil() {
         val genderKosong = UserPreferencesManager.gender.value == GenderProfile.UNSPECIFIED
         val setuju = researchLogRepository.researchConsent()
-        val domisiliKosong = perluPilihDomisili()
+        val ajakan = jenisAjakan(setuju, researchLogRepository.umurBolehIkutPenelitian(), UserPreferencesManager.umur.value)
+        val hariIni = java.time.LocalDate.now().toEpochDay()
         val tampil = perluLengkapiProfil(
             genderKosong = genderKosong,
             setujuPenelitian = setuju,
@@ -1033,8 +1095,7 @@ class HomeViewModel @Inject constructor(
             status = UserPreferencesManager.statusAktivitas.value,
             hariIni = java.time.LocalDate.now().toEpochDay(),
             ditundaSampai = sharedPreferences.getLong(KEY_LENGKAPI_PROFIL_DITUNDA, 0L),
-            perluKonfirmasiGender = UserPreferencesManager.perluKonfirmasiGender,
-            domisiliKosong = domisiliKosong
+            perluKonfirmasiGender = UserPreferencesManager.perluKonfirmasiGender
         )
         val konfirmasi = UserPreferencesManager.gender.value.takeIf { UserPreferencesManager.perluKonfirmasiGender }
         _uiState.update {
@@ -1044,25 +1105,19 @@ class HomeViewModel @Inject constructor(
                 pilihGender = genderKosong,
                 usiaLengkap = UserPreferencesManager.umur.value != null &&
                     UserPreferencesManager.statusAktivitas.value != null,
-                perluPilihDomisili = domisiliKosong,
-                perluTautkanAkun = setuju == true && !researchLogRepository.akunBolehIkutPenelitian()
+                perluTautkanAkun = setuju == true && !researchLogRepository.akunBolehIkutPenelitian(),
+                ajakanPenelitian = ajakan,
+                tampilKartuIkut = ajakan == AjakanPenelitian.IKUT &&
+                    hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),
+                ajakanSheet = it.ajakanSheet?.takeIf { s -> s == ajakan }
             )
         }
     }
 
-    /** Peserta penelitian tanpa domisili dan tanpa izin lokasi: pilih provinsi lalu kab/kota. */
-    private fun perluPilihDomisili(): Boolean =
-        researchLogRepository.researchConsent() == true &&
-            researchLogRepository.domisili.baca() == null &&
-            !LocationHelper.hasLocationPermission(context)
-
-    /** Paket 3: domisili dari pilihan manual (izin lokasi ditolak). */
-    fun simpanDomisiliManual(provinsi: String, kabkota: String) {
-        researchLogRepository.simpanDomisiliManual(provinsi, kabkota)
-        hitungLengkapiProfil()
-    }
-
-    /** Paket 3: domisili dari lokasi terakhir HP, paling sering seminggu sekali (hanya peserta). */
+    /**
+     * Paket 3: domisili dari lokasi terakhir HP, paling sering seminggu sekali (hanya peserta). Tanpa izin
+     * lokasi: hanya negara, dari SIM / jaringan HP.
+     */
     private fun perbaruiDomisiliGps() {
         launchSafely("perbaruiDomisiliGps") {
             researchLogRepository.perbaruiDomisiliGps()
@@ -1078,13 +1133,13 @@ class HomeViewModel @Inject constructor(
     fun simpanLengkapiProfil(
         umur: Int,
         izinWali: Boolean,
-        status: com.islami.Aha.util.StatusAktivitas,
+        status: com.islami.Aha.util.StatusAktivitas?,
         gender: GenderProfile? = null
     ) {
         val login = authRepository.currentUser != null
         if (gender != null) UserPreferencesManager.konfirmasiGender(gender, belumTerkirim = login)
         UserPreferencesManager.setUmur(umur, izinWali)
-        UserPreferencesManager.setStatusAktivitas(status)
+        if (status != null) UserPreferencesManager.setStatusAktivitas(status)
         // Paket 3: peserta yang ternyata di bawah 18 tahun berhenti ikut (penarikan dicatat di server).
         if (!researchLogRepository.umurBolehIkutPenelitian() && researchLogRepository.researchConsent() == true) {
             researchLogRepository.setResearchConsent(false)
@@ -1167,6 +1222,7 @@ class HomeViewModel @Inject constructor(
                 namaDetailAsli = h.namaDetailAsli
             )
             researchLogRepository.scheduleUpload()
+            setelahMencentang()
         }
     }
 
@@ -1540,6 +1596,7 @@ class HomeViewModel @Inject constructor(
         val habit = sunnahHabitSharedViewModel.getHabitById(id) ?: return
         val willComplete = !habit.isCompletedToday
         sunnahHabitSharedViewModel.toggleHabitComplete(id)
+        if (willComplete) setelahMencentang()
         showSnackbar(
             if (willComplete) {
                 "${habit.name} ditandai selesai"
@@ -1807,7 +1864,7 @@ class HomeViewModel @Inject constructor(
             launchSafely("syncCloudDataOnLogin") {
                 handleAccountBoundaryBeforeSync()
                 // Keputusan penelitian milik akun sebelumnya sudah dihapus saat logout: tanya lagi.
-                _uiState.update { it.copy(showResearchNotice = tawarkanPenelitian()) }
+                hitungLengkapiProfil()
                 val syncStatuses = listOf(
                     sunnahHabitSharedViewModel.syncFromCloudIfLoggedInAwait(),
                     completionSyncRepository.restoreFromCloud(),

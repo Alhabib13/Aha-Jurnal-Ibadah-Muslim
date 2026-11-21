@@ -47,6 +47,9 @@ sealed class PertanyaanSholat {
 }
 
 /** Paket 2: dialog jam saat menyalakan / mematikan Mode Cuti. */
+/** Ajakan penelitian: belum memutuskan -> IKUT; peserta lama tanpa umur -> LENGKAPI_UMUR. */
+enum class AjakanPenelitian { IKUT, LENGKAPI_UMUR }
+
 sealed class DialogModeCuti {
     /** "Mulai halangan jam berapa?"; [palingAwalMs] = akhir periode sebelumnya. */
     data class Mulai(val palingAwalMs: Long) : DialogModeCuti()
@@ -99,8 +102,12 @@ data class HomeUiState(
     val pilihGender: Boolean = false,
     /** Usia & kesibukan sudah terisi: setelah memilih jenis kelamin kartu langsung selesai. */
     val usiaLengkap: Boolean = false,
-    /** Paket 3: peserta tanpa domisili & tanpa izin lokasi -> langkah pilih domisili manual. */
-    val perluPilihDomisili: Boolean = false,
+    /** Ajakan penelitian yang berlaku untuk pengguna ini (kartu & bottom sheet), null = tidak ada. */
+    val ajakanPenelitian: AjakanPenelitian? = null,
+    /** Kartu "Ikut penelitian" di Beranda (ajakan IKUT dan tidak sedang ditunda). */
+    val tampilKartuIkut: Boolean = false,
+    /** Bottom sheet ajakan, disiapkan setelah mencentang satu ibadah. */
+    val ajakanSheet: AjakanPenelitian? = null,
     /** Paket 3: ikut penelitian tetapi belum berakun Google/email -> kartu "Tautkan akun". */
     val perluTautkanAkun: Boolean = false,
     /** Paket 3: dialog sekali setelah menyetujui penelitian tanpa akun. */
@@ -128,7 +135,6 @@ data class HomeUiState(
     val syncNoticeMessage: String = "",
     val isRamadanMonth: Boolean = DateUtils.isRamadanMonth(),
     val showGenderPrompt: Boolean = false,
-    val showResearchNotice: Boolean = false,
     /** Kartu "Lengkapi profil penelitian": ikut penelitian tapi usia/kesibukan belum diisi. */
     val tampilLengkapiProfil: Boolean = false,
     /** Habit dzikir pilihan pengguna; kosong = Beranda menampilkan pintu masuk netral, bukan 0/0. */

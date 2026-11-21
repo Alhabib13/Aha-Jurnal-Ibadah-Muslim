@@ -433,6 +433,14 @@ class AturanFiqihTest(unittest.TestCase):
         self.assertEqual("udzur", hasil[1]["status"])
         self.assertEqual(1, lap["haid_tetap_udzur"])
 
+    def test_jam_adzan_tersimpan_dipakai_langsung(self):
+        # 14:50 WIB adzan tersimpan; haid 15:05 -> 15 menit (perkiraan dari catatan lain tidak dipakai).
+        logs = [self.ASHAR_1DES, haid("p", "2026-12-02", "ashar", jam_adzan="2026-12-02T07:50:00Z")]
+        hasil, lap = e.terapkan_aturan_kasus_batas(logs, self.periode("2026-12-02T08:05:00Z"), aktif=True)
+        self.assertEqual(15, hasil[1]["menit_sejak_masuk"])
+        self.assertEqual("tidak", hasil[1]["status"])
+        self.assertEqual("2026-12-02 14:50", e.baris_log_ibadah(hasil[1])["jam_adzan"])
+
     def test_tanpa_bahan_jam_adzan_tidak_dinilai(self):
         hasil, lap = e.terapkan_aturan_kasus_batas([haid("p", "2026-12-02", "ashar")],
                                                    self.periode("2026-12-02T09:00:00Z"), aktif=True)

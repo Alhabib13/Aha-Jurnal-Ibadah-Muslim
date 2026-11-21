@@ -66,5 +66,10 @@ data class ResearchLogEntity(
     /** Paket 1, kolom v18. Dzikir setelah sholat dari kartu sholat: subuh..isya. */
     val terkaitSholat: String? = null,
     /** Paket 2, kolom v19. Sholat wajib udzur: haid_di_tengah_waktu / suci_di_tengah_waktu; null = bukan kasus batas. */
-    val kasusBatasCuti: String? = null
+    val kasusBatasCuti: String? = null,
+    /**
+     * Kolom v20. Udzur sholat wajib dari Mode Cuti: jam masuk waktu (adzan) sholat itu, supaya aturan
+     * kasus batas di skrip ekspor tidak perlu memperkirakannya. null untuk baris lain.
+     */
+    val jamAdzan: Long? = null
 )

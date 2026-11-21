@@ -207,6 +207,8 @@ describe("users/{uid}: profil penelitian", () => {
     await env.clearFirestore();
     await assertSucceeds(setDoc(ref, profil({ ...lengkap, domisili_kabkota: null, provinsi: null, sumber_domisili: "gps" })));
     await env.clearFirestore();
+    await assertSucceeds(setDoc(ref, profil({ ...lengkap, domisili_kabkota: null, provinsi: null, sumber_domisili: "jaringan" })));
+    await env.clearFirestore();
     for (const salah of [
       { sumber_domisili: "ip" },
       { domisili_kabkota: "" },
@@ -805,6 +807,18 @@ describe("logs: status tiga nilai", () => {
     await assertFails(tulisLog({ ...oto, jadwal_tidak_tersedia: false }));
     // "tidak" tetap tidak boleh berpenanda.
     await assertFails(tulisLog({ status: "tidak", jadwal_tidak_tersedia: true }));
+  });
+
+  test("jam_adzan hanya pada udzur sholat wajib Mode Cuti", async () => {
+    const oto = { status: "udzur", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti" };
+    const adzan = Timestamp.fromDate(new Date("2026-10-09T08:00:00Z"));
+    await assertSucceeds(tulisLog({ ...oto, jam_adzan: adzan }));
+    await assertSucceeds(tulisLog({ ...oto, sumber_pencatatan: "konfirmasi_mode_cuti", jam_pencatatan: Timestamp.now(),
+      kasus_batas_cuti: "haid_di_tengah_waktu", nama_detail: "ashar", nama_detail_asli: null, jam_adzan: adzan }));
+    await assertFails(tulisLog({ ...oto, jam_adzan: "15:00" }));
+    await assertFails(tulisLog({ jam_adzan: adzan })); // dikerjakan
+    await assertFails(tulisLog({ ...oto, jenis_ibadah: "puasa", nama_detail: "ramadan", nama_detail_asli: null, jam_adzan: adzan }));
+    await assertFails(tulisLog({ ...oto, jam_adzan: Timestamp.fromMillis(Date.now() + 3 * 864e5) }));
   });
 
   test("Paket 2 kasus_batas_cuti: suci_di_tengah_waktu hanya udzur otomatis Dzuhur/Maghrib", async () => {
