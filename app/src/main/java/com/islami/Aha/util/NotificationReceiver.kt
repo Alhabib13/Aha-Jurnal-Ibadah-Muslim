@@ -79,7 +79,7 @@ class NotificationReceiver : BroadcastReceiver() {
 
         val prefs = com.islami.Aha.util.SecurePrefsProvider.get(context)
         val isHaidhMode = prefs.getBoolean("haidh_mode", false)
-        if (isHaidhMode && (habitName.contains("Sholat", ignoreCase = true) || habitName.contains("Puasa", ignoreCase = true))) {
+        if (!com.islami.Aha.data.research.ModeCutiPolicy.pengingatAktif(habitName, isHaidhMode)) {
             debugLog("Haidh mode is active, skipping notification for: $habitName")
             reschedule()
             return

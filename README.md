@@ -45,9 +45,10 @@ Diterapkan di `tools/ekspor_dataset.py` (rincian di docstring skrip itu).
    dataset selalu keadaan akhir. Pembatalan centang sholat wajib hanya dihitung di
    `users/{uid}.jumlah_dibatalkan` sebagai indikator kualitas data, bukan fitur model.
 3. **Hari tanpa catatan apa pun = hari tidak aktif (tidak diketahui), BUKAN "tidak dikerjakan".**
-   "Tidak" hanya disimpulkan pada hari aktif (hari dengan minimal satu catatan).
-   - `kelengkapan_sholat_wajib = dikerjakan / (5 x hari_aktif - jumlah_udzur)`
-   - `kelengkapan per waktu = dikerjakan waktu itu / (hari_aktif - udzur waktu itu)`
+   "Tidak" hanya disimpulkan pada hari aktif (hari dengan minimal satu catatan yang ditekan pengguna;
+   hari yang hanya berisi udzur Mode Cuti tidak aktif).
+   - `kelengkapan_sholat_wajib = dikerjakan / (5 x hari_aktif - jumlah_udzur pada hari aktif)`
+   - `kelengkapan per waktu = dikerjakan waktu itu / (hari_aktif - udzur waktu itu pada hari aktif)`
      (Jumat dihitung sebagai slot Dzuhur). Penyebut 0 = kosong.
 4. **Jadwal sholat** (acuan `selisih_menit_dari_adzan`): jadwal tanggal itu dari (a) jadwal
    tersimpan di HP (kalender API 30 hari), (b) API, (c) perhitungan di HP (metode sama dengan

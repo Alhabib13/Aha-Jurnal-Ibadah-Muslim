@@ -3,8 +3,10 @@ package com.islami.Aha.app
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -15,8 +17,12 @@ import androidx.compose.animation.core.tween
 import com.islami.Aha.ui.addhabit.AddHabitScreen
 import com.islami.Aha.ui.auth.LoginScreen
 import com.islami.Aha.ui.auth.RegisterScreen
+import com.islami.Aha.ui.components.LayarPenuh
+import com.islami.Aha.ui.home.AlurIkutPenelitian
 import com.islami.Aha.ui.home.HomeScreen
+import com.islami.Aha.ui.home.LengkapiProfilLayar
 import com.islami.Aha.ui.notification.NotificationScreen
+import com.islami.Aha.ui.onboarding.PanduanPengingatLayar
 import com.islami.Aha.ui.profile.ProfileScreen
 import com.islami.Aha.ui.settings.LegalDocumentActivity
 import com.islami.Aha.ui.settings.SettingsScreen
@@ -41,7 +47,23 @@ sealed class Screen(val route: String) {
     object Settings : Screen("settings")
     object PrivacyData : Screen("privacy_data")
     object AccountSecurity : Screen("account_security")
+
+    // Layar selayar penuh (dulu dialog). Di Android 15+ jendela dialog tidak setinggi layar, sehingga
+    // tombol bawahnya terpotong; sebagai layar biasa insetnya diurus LayarPenuh.
+    object IkutPenelitian : Screen("ikut_penelitian")
+    object LengkapiProfil : Screen("lengkapi_profil")
+    object PanduanPengingat : Screen("panduan_pengingat")
+    object PilihDomisili : Screen("pilih_domisili")
 }
+
+/** Layar yang mengurus sendiri inset bilah status & navigasi: Scaffold tidak boleh menambahkannya lagi. */
+val ruteInsetSendiri: Set<String> = setOf(
+    Screen.Onboarding.route,
+    Screen.IkutPenelitian.route,
+    Screen.LengkapiProfil.route,
+    Screen.PanduanPengingat.route,
+    Screen.PilihDomisili.route
+)
 
 @Composable
 fun AhaNavHost(
@@ -162,7 +184,34 @@ fun AhaNavHost(
                     navController.currentBackStackEntry?.savedStateHandle?.set(ADD_HABIT_KATEGORI_KEY, "dzikir")
                 },
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
-                onNavigateToLogin = { navController.navigate(Screen.Login.route) }
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) },
+                onIkutPenelitian = { bukaLayar(navController, Screen.IkutPenelitian) },
+                onLengkapiProfil = { bukaLayar(navController, Screen.LengkapiProfil) }
+            )
+        }
+
+        // Memakai HomeViewModel milik Beranda (satu keadaan ajakan / persetujuan).
+        composable(Screen.IkutPenelitian.route) { entry ->
+            val context = LocalContext.current
+            val beranda = remember(entry) { navController.getBackStackEntry(Screen.Home.route) }
+            AlurIkutPenelitian(
+                viewModel = hiltViewModel(beranda),
+                onTutup = { tutupLayar(navController, Screen.IkutPenelitian) },
+                onOpenPrivacyPolicy = {
+                    context.startActivity(
+                        Intent(context, LegalDocumentActivity::class.java).apply {
+                            putExtra(LegalDocumentActivity.EXTRA_DOCUMENT_TYPE, LegalDocumentActivity.DOC_PRIVACY)
+                        }
+                    )
+                }
+            )
+        }
+
+        composable(Screen.LengkapiProfil.route) { entry ->
+            val beranda = remember(entry) { navController.getBackStackEntry(Screen.Home.route) }
+            LengkapiProfilLayar(
+                viewModel = hiltViewModel(beranda),
+                onTutup = { tutupLayar(navController, Screen.LengkapiProfil) }
             )
         }
 
@@ -203,7 +252,25 @@ fun AhaNavHost(
         }
 
         composable(Screen.PrivacyData.route) {
-            com.islami.Aha.ui.settings.PrivacyDataScreen(onNavigateBack = { navController.popBackStack() })
+            com.islami.Aha.ui.settings.PrivacyDataScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onPilihDomisili = { bukaLayar(navController, Screen.PilihDomisili) }
+            )
+        }
+
+        composable(Screen.PilihDomisili.route) { entry ->
+            val privasi = remember(entry) { navController.getBackStackEntry(Screen.PrivacyData.route) }
+            com.islami.Aha.ui.settings.PilihDomisiliLayar(
+                viewModel = hiltViewModel(privasi),
+                onTutup = { tutupLayar(navController, Screen.PilihDomisili) }
+            )
+        }
+
+        composable(Screen.PanduanPengingat.route) {
+            val tutup = { tutupLayar(navController, Screen.PanduanPengingat) }
+            LayarPenuh(onTutup = tutup) {
+                PanduanPengingatLayar(labelLanjut = "Selesai", onLanjut = tutup)
+            }
         }
 
         composable(Screen.Settings.route) {
@@ -211,6 +278,7 @@ fun AhaNavHost(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToPrivacyData = { navController.navigate(Screen.PrivacyData.route) },
                 onNavigateToAccountSecurity = { navController.navigate(Screen.AccountSecurity.route) },
+                onNavigateToPanduanPengingat = { bukaLayar(navController, Screen.PanduanPengingat) },
                 onNavigateToLogin = { message -> navigateToLoginAfterAccountExit(navController, message) }
             )
         }
@@ -222,6 +290,15 @@ fun AhaNavHost(
             )
         }
     }
+}
+
+private fun bukaLayar(navController: NavHostController, layar: Screen) {
+    navController.navigate(layar.route) { launchSingleTop = true }
+}
+
+/** Menutup [layar] bila masih di tumpukan (ketukan ganda tidak ikut menutup layar di bawahnya). */
+private fun tutupLayar(navController: NavHostController, layar: Screen) {
+    navController.popBackStack(layar.route, inclusive = true)
 }
 
 /** Setelah keluar / hapus akun: ke Login, buang tumpukan Beranda, opsional tampilkan pesan. */

@@ -101,13 +101,13 @@ fun OnboardingScreen(
     val butuhIzinNotifikasi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     // Halaman notifikasi punya dua tahap: izin notifikasi, lalu izin alarm tepat waktu.
     var tahapAlarm by rememberSaveable { mutableStateOf(false) }
-    // Tahap ketiga (HP Xiaomi/Oppo/Vivo/Huawei dkk.): panduan Autostart & baterai, sekali saja.
+    // Tahap ketiga (merek berpenghemat baterai agresif, belum beres): panduan Autostart & baterai, sekali saja.
     var tahapPanduan by rememberSaveable { mutableStateOf(false) }
     val prefsPerangkat = remember { com.islami.Aha.util.SecurePrefsProvider.get(context) }
 
     /** Akhir langkah Notifikasi: panduan dulu bila HP membutuhkannya, lalu onboarding selesai. */
     fun selesai() {
-        if (com.islami.Aha.util.PanduanPengingat.perluDitampilkan(prefsPerangkat)) {
+        if (com.islami.Aha.util.PanduanPengingat.perluDitampilkan(context, prefsPerangkat)) {
             tahapPanduan = true
             halaman = HAL_NOTIFIKASI
         } else {

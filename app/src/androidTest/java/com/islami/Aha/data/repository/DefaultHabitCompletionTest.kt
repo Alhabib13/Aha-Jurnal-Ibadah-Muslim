@@ -71,6 +71,20 @@ class DefaultHabitCompletionTest {
     }
 
     @Test
+    fun tersimpanLokal_dipanggilSekaliSetelahBarisAda() = runBlocking {
+        var panggilan = 0
+        var barisSaatDipanggil = -1
+        repeat(2) { // ketukan kedua tidak mengubah apa pun: tidak dipanggil lagi
+            repo.setCompleted(isyaId, true, dateKey = kemarin, onTersimpanLokal = {
+                panggilan++
+                barisSaatDipanggil = runBlocking { db.researchLogDao().getAll().size }
+            })
+        }
+        assertEquals(1, panggilan)
+        assertEquals(1, barisSaatDipanggil)
+    }
+
+    @Test
     fun sudahHariIni_tetapSepertiSebelumnya() = runBlocking {
         repo.setCompleted(isyaId, true, ResearchSchema.Sumber.DARI_NOTIFIKASI)
         assertTrue(repo.isCompletedToday(isyaId))

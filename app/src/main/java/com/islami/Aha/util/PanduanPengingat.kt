@@ -8,10 +8,12 @@ import android.os.Build
 import android.provider.Settings
 
 /**
- * Panduan "Agar pengingat tidak terlewat" untuk HP yang manajemen baterainya agresif
- * (Xiaomi/Redmi/POCO, Oppo/Realme, Vivo/iQOO, Huawei/Honor): nyalakan Autostart dan bebaskan Aha
- * dari penghemat baterai. Tanpa ini, setelah aplikasi diusap dari daftar terbaru, alarm lokal
- * bisa tidak berbunyi dan pesan FCM tidak dikirim ke aplikasi yang dihentikan.
+ * Panduan "Agar pengingat tidak terlewat" untuk HP yang manajemen baterainya agresif: nyalakan Autostart
+ * dan bebaskan Aha dari penghemat baterai. Tanpa ini, setelah aplikasi diusap dari daftar terbaru, alarm
+ * lokal bisa tidak berbunyi dan pesan FCM tidak dikirim ke aplikasi yang dihentikan.
+ *
+ * - Merek di [MEREK_AUTOSTART]: langkah Autostart (hanya bila layarnya ada di HP itu) + baterai.
+ * - Samsung: langkah baterai saja. Merek lain (Pixel dkk.): tanpa panduan.
  *
  * Hanya urusan perangkat: tanda "sudah ditampilkan" disimpan di SharedPreferences, tidak pernah
  * dikirim ke Firestore.
@@ -19,13 +21,37 @@ import android.provider.Settings
 object PanduanPengingat {
     const val KEY_DITAMPILKAN = "panduan_autostart_ditampilkan"
 
-    private val MEREK = setOf("xiaomi", "redmi", "poco", "oppo", "realme", "vivo", "iqoo", "huawei", "honor")
+    val MEREK_AUTOSTART = setOf(
+        "xiaomi", "redmi", "poco", "oppo", "realme", "vivo", "iqoo", "huawei", "honor", "oneplus", "infinix", "tecno"
+    )
+    val MEREK_BATERAI = setOf("samsung")
 
-    /** true bila pabrikan atau merek HP termasuk yang butuh panduan. */
-    fun berlakuUntuk(manufaktur: String?, merek: String?): Boolean =
-        listOfNotNull(manufaktur, merek).any { it.trim().lowercase() in MEREK }
+    enum class Langkah { AUTOSTART, BATERAI }
 
-    fun berlaku(): Boolean = berlakuUntuk(Build.MANUFACTURER, Build.BRAND)
+    /** Merek yang dikenal dari pabrikan / merek HP: kata pertamanya ("INFINIX MOBILITY LIMITED" -> infinix). */
+    fun merek(manufaktur: String?, merek: String?): List<String> =
+        listOfNotNull(manufaktur, merek)
+            .map { it.trim().lowercase().substringBefore(' ') }
+            .filter { it in MEREK_AUTOSTART || it in MEREK_BATERAI }
+            .distinct()
+
+    fun merekHpIni(): List<String> = merek(Build.MANUFACTURER, Build.BRAND)
+
+    /** Langkah untuk HP dengan merek ini; [layarAutostartAda] = layar Autostart mereknya ada di HP. */
+    fun langkahUntuk(manufaktur: String?, merek: String?, layarAutostartAda: Boolean): List<Langkah> {
+        val dikenal = merek(manufaktur, merek)
+        return when {
+            dikenal.isEmpty() -> emptyList()
+            layarAutostartAda && dikenal.any { it in MEREK_AUTOSTART } -> listOf(Langkah.AUTOSTART, Langkah.BATERAI)
+            else -> listOf(Langkah.BATERAI)
+        }
+    }
+
+    fun langkah(context: Context): List<Langkah> =
+        langkahUntuk(Build.MANUFACTURER, Build.BRAND, AutoStartHelper.layarAutostartAda(context))
+
+    /** HP ini punya panduan (baris di Pengaturan tampil). */
+    fun berlaku(): Boolean = merekHpIni().isNotEmpty()
 
     fun sudahDitampilkan(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_DITAMPILKAN, false)
 
@@ -33,17 +59,28 @@ object PanduanPengingat {
         prefs.edit().putBoolean(KEY_DITAMPILKAN, true).apply()
     }
 
-    /** Onboarding menampilkan panduan sekali, hanya di HP yang membutuhkannya. */
-    fun perluDitampilkan(prefs: SharedPreferences): Boolean = berlaku() && !sudahDitampilkan(prefs)
+    /** Halaman dilewati bila semua langkah TERBACA aktif dari sistem ("sudah dibuka" saja tidak cukup). */
+    fun semuaTerbacaAktif(status: List<Status>): Boolean = status.all { it == Status.AKTIF }
+
+    fun status(context: Context, langkah: Langkah): Status = when (langkah) {
+        Langkah.AUTOSTART -> statusAutostart(context)
+        Langkah.BATERAI -> statusBaterai(context)
+    }
+
+    /** Onboarding menampilkan panduan sekali, hanya di HP yang membutuhkannya dan belum beres. */
+    fun perluDitampilkan(context: Context, prefs: SharedPreferences): Boolean =
+        !sudahDitampilkan(prefs) && !semuaTerbacaAktif(langkah(context).map { status(context, it) })
 
     /** Letak pengaturan baterai per aplikasi, sesuai keluarga merek. */
     fun petunjukBaterai(manufaktur: String? = Build.MANUFACTURER, merek: String? = Build.BRAND): String {
         val m = listOfNotNull(manufaktur, merek).joinToString(" ").lowercase()
         return when {
             listOf("xiaomi", "redmi", "poco").any { it in m } -> "Pilih Penghemat baterai › Tanpa pembatasan."
-            listOf("oppo", "realme").any { it in m } -> "Pilih Penggunaan baterai › izinkan aktivitas latar belakang."
+            listOf("oppo", "realme", "oneplus").any { it in m } ->
+                "Pilih Penggunaan baterai › izinkan aktivitas latar belakang dan mulai otomatis."
             listOf("vivo", "iqoo").any { it in m } -> "Pilih Baterai › izinkan penggunaan daya tinggi di latar belakang."
             listOf("huawei", "honor").any { it in m } -> "Pilih Peluncuran aplikasi › atur manual, nyalakan semua."
+            "samsung" in m -> "Pilih Baterai › Tidak dibatasi."
             else -> "Pilih Baterai › Tanpa pembatasan."
         }
     }
@@ -56,14 +93,22 @@ object PanduanPengingat {
         )
     }.isSuccess
 
-    fun bukaAutostart(context: Context): Boolean = AutoStartHelper.openAutoStartSettings(context)
+    enum class HasilBuka { LAYAR_KHUSUS, INFO_APLIKASI, GAGAL }
+
+    /** Layar Autostart pabrikan; tidak bisa dibuka -> Info aplikasi; itu pun gagal -> petunjuk tertulis. */
+    fun bukaAutostart(context: Context): HasilBuka = when {
+        AutoStartHelper.bukaLayarAutostart(context) -> HasilBuka.LAYAR_KHUSUS
+        bukaPengaturanBaterai(context) -> HasilBuka.INFO_APLIKASI
+        else -> HasilBuka.GAGAL
+    }
 
     // ---------- status pengaturan (supaya layar panduan menampilkan centang bila sudah aktif) ----------
 
     /** AKTIF/BELUM = terbaca dari sistem; TIDAK_DIKETAHUI = HP tidak menyediakan cara membacanya. */
     enum class Status { AKTIF, BELUM, TIDAK_DIKETAHUI }
 
-    const val KEY_AUTOSTART_DIBUKA = "panduan_autostart_dibuka"
+    // Bukan "panduan_autostart_dibuka": tanda lama itu tersimpan juga saat layarnya gagal dibuka.
+    const val KEY_AUTOSTART_DIBUKA = "panduan_autostart_terbuka"
     const val KEY_BATERAI_DIBUKA = "panduan_baterai_dibuka"
 
     /** Pengecualian penghemat baterai Android (MIUI "Tanpa pembatasan" juga mencatatnya di sini). */

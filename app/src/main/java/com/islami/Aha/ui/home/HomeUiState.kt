@@ -327,6 +327,22 @@ data class HomeUiState(
     val isTilawahCategory: Boolean
         get() = selectedMainCategory == "Tilawah"
 
+    /** false selama Mode Cuti bila tilawah disembunyikan (ModeCutiPolicy.TILAWAH_SAAT_CUTI). */
+    val tilawahTampil: Boolean
+        get() = com.islami.Aha.data.research.ModeCutiPolicy.aktif(
+            com.islami.Aha.data.research.ResearchSchema.Jenis.TILAWAH, isHaidhMode
+        )
+
+    /** Kartu kategori yang tampil di Beranda. */
+    fun kategoriTampil(kategori: String): Boolean = kategori != "Tilawah" || tilawahTampil
+
+    /** Mode Cuti dinyalakan saat kategori yang dipilih ikut tersembunyi: pindah ke Dzikir. */
+    fun denganModeCuti(aktif: Boolean): HomeUiState {
+        val baru = copy(isHaidhMode = aktif)
+        return if (baru.kategoriTampil(baru.selectedMainCategory)) baru
+        else baru.copy(selectedMainCategory = "Dzikir", selectedSubTabIndex = 0)
+    }
+
     private val selectedSubCategory: String?
         get() = subTabCategories.getOrNull(selectedSubTabIndex)
 

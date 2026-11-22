@@ -47,19 +47,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.islami.Aha.util.PanduanPengingat
+import com.islami.Aha.util.PanduanPengingat.Langkah
 import kotlinx.coroutines.delay
 
 /** Detik sebelum tombol lanjut aktif, agar layar ini dibaca dulu (kecuali salah satu tombol sudah dipakai). */
 private const val JEDA_BACA_DETIK = 5
 
 /**
- * "Agar pengingat tidak terlewat": dua langkah untuk HP dengan penghemat baterai agresif.
+ * "Agar pengingat tidak terlewat": satu atau dua langkah (lihat [PanduanPengingat.langkah]) untuk HP dengan
+ * penghemat baterai agresif.
  * Dipakai di onboarding (langkah Notifikasi) dan dari Pengaturan. Tidak memaksa: tombol lanjut
  * aktif setelah [JEDA_BACA_DETIK] detik, setelah salah satu langkah dibuka, atau bila keduanya beres.
  *
  * Status tiap langkah dibaca ulang dari sistem setiap layar tampil lagi (kembali dari Pengaturan HP):
  * yang sudah aktif langsung tercentang. Autostart hanya terbaca di MIUI/HyperOS; di merek lain
- * layar mengingat bahwa langkahnya sudah pernah dibuka.
+ * layar mengingat bahwa langkahnya sudah pernah dibuka (dicatat saat layar sistemnya benar-benar
+ * menutupi Aha, bukan saat tombolnya diketuk).
  */
 @Composable
 fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: () -> Unit) {
@@ -67,12 +70,30 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
     val prefs = remember { com.islami.Aha.util.SecurePrefsProvider.get(context) }
     var autostartDibuka by rememberSaveable { mutableStateOf(prefs.getBoolean(PanduanPengingat.KEY_AUTOSTART_DIBUKA, false)) }
     var bateraiDibuka by rememberSaveable { mutableStateOf(prefs.getBoolean(PanduanPengingat.KEY_BATERAI_DIBUKA, false)) }
+    val langkah = remember { PanduanPengingat.langkah(context) }
+    // Langkah yang layar sistemnya baru diminta; ditandai "dibuka" begitu layar itu tampil (ON_PAUSE).
+    var menungguTampil by remember { mutableStateOf<Langkah?>(null) }
     var statusAutostart by remember { mutableStateOf(PanduanPengingat.statusAutostart(context)) }
     var statusBaterai by remember { mutableStateOf(PanduanPengingat.statusBaterai(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                when (menungguTampil) {
+                    Langkah.AUTOSTART -> {
+                        autostartDibuka = true
+                        PanduanPengingat.tandaiDibuka(prefs, PanduanPengingat.KEY_AUTOSTART_DIBUKA)
+                    }
+                    Langkah.BATERAI -> {
+                        bateraiDibuka = true
+                        PanduanPengingat.tandaiDibuka(prefs, PanduanPengingat.KEY_BATERAI_DIBUKA)
+                    }
+                    null -> Unit
+                }
+                menungguTampil = null
+            }
             if (event == Lifecycle.Event.ON_RESUME) {
+                menungguTampil = null
                 statusAutostart = PanduanPengingat.statusAutostart(context)
                 statusBaterai = PanduanPengingat.statusBaterai(context)
             }
@@ -80,7 +101,8 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val autostartBeres = PanduanPengingat.beres(statusAutostart, autostartDibuka)
+    val adaAutostart = Langkah.AUTOSTART in langkah
+    val autostartBeres = !adaAutostart || PanduanPengingat.beres(statusAutostart, autostartDibuka)
     val bateraiBeres = PanduanPengingat.beres(statusBaterai, bateraiDibuka)
     var sisaDetik by rememberSaveable { mutableIntStateOf(JEDA_BACA_DETIK) }
     LaunchedEffect(Unit) {
@@ -103,24 +125,29 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
         Text("Agar pengingat\ntidak terlewat", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
         Text(
             "HP ini menghemat baterai dengan menghentikan aplikasi yang ditutup. Akibatnya pengingat sholat " +
-                "bisa tidak berbunyi. Dua pengaturan di bawah ini mencegahnya. Masing-masing cukup sekali.",
+                "bisa tidak berbunyi. " +
+                if (adaAutostart) "Dua pengaturan di bawah ini mencegahnya. Masing-masing cukup sekali."
+                else "Pengaturan di bawah ini mencegahnya, cukup sekali.",
             fontSize = 15.sp,
             lineHeight = 23.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
-        LangkahPanduan(
-            nomor = 1,
+        if (adaAutostart) LangkahPanduan(
+            judul = "1. Nyalakan Autostart",
             ikon = Icons.Rounded.PlayCircle,
-            judul = "Nyalakan Autostart",
             keterangan = "Cari Aha di daftar, lalu nyalakan.",
             selesai = autostartBeres,
             status = PanduanPengingat.keteranganStatus(statusAutostart, autostartDibuka)
         ) {
-            autostartDibuka = true
-            PanduanPengingat.tandaiDibuka(prefs, PanduanPengingat.KEY_AUTOSTART_DIBUKA)
-            if (!PanduanPengingat.bukaAutostart(context)) {
-                Toast.makeText(
+            when (PanduanPengingat.bukaAutostart(context)) {
+                PanduanPengingat.HasilBuka.LAYAR_KHUSUS -> menungguTampil = Langkah.AUTOSTART
+                PanduanPengingat.HasilBuka.INFO_APLIKASI -> Toast.makeText(
+                    context,
+                    "Di halaman ini, cari \"Autostart\" atau \"Mulai otomatis\" lalu nyalakan.",
+                    Toast.LENGTH_LONG
+                ).show()
+                PanduanPengingat.HasilBuka.GAGAL -> Toast.makeText(
                     context,
                     "Layar Autostart tidak bisa dibuka otomatis. Cari menu \"Autostart\" atau \"Mulai otomatis\" di Pengaturan HP.",
                     Toast.LENGTH_LONG
@@ -128,18 +155,14 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
             }
         }
         LangkahPanduan(
-            nomor = 2,
+            judul = (if (adaAutostart) "2. " else "") + "Bebaskan dari penghemat baterai",
             ikon = Icons.Rounded.BatteryChargingFull,
-            judul = "Bebaskan dari penghemat baterai",
             keterangan = PanduanPengingat.petunjukBaterai(),
             selesai = bateraiBeres,
             status = PanduanPengingat.keteranganStatus(statusBaterai, bateraiDibuka)
         ) {
-            bateraiDibuka = true
-            PanduanPengingat.tandaiDibuka(prefs, PanduanPengingat.KEY_BATERAI_DIBUKA)
-            if (!PanduanPengingat.bukaPengaturanBaterai(context)) {
-                Toast.makeText(context, "Buka Pengaturan HP › Aplikasi › Aha › Baterai.", Toast.LENGTH_LONG).show()
-            }
+            if (PanduanPengingat.bukaPengaturanBaterai(context)) menungguTampil = Langkah.BATERAI
+            else Toast.makeText(context, "Buka Pengaturan HP › Aplikasi › Aha › Baterai.", Toast.LENGTH_LONG).show()
         }
         Text(
             "Bisa diatur nanti dari Pengaturan › Agar pengingat tidak terlewat.",
@@ -168,9 +191,8 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
 
 @Composable
 private fun LangkahPanduan(
-    nomor: Int,
-    ikon: ImageVector,
     judul: String,
+    ikon: ImageVector,
     keterangan: String,
     selesai: Boolean,
     status: String,
@@ -193,7 +215,7 @@ private fun LangkahPanduan(
         )
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text("$nomor. $judul", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(judul, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(keterangan, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 status,

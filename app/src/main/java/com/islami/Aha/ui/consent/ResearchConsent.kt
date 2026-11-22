@@ -2,17 +2,14 @@ package com.islami.Aha.ui.consent
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -42,8 +39,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 /**
  * Persetujuan penelitian berlapis (Google Play Prominent Disclosure & Consent):
@@ -230,32 +225,5 @@ private fun Bagian(judul: String, isi: String) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(judul, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(isi, fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
-    }
-}
-
-/** Layar penuh untuk pengguna yang belum memutuskan (mis. pembaruan dari v1.1.1). Tidak bisa ditutup tanpa memilih. */
-@Composable
-fun ResearchConsentDialog(
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
-    onOpenPrivacyPolicy: () -> Unit
-) {
-    Dialog(
-        onDismissRequest = { },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            ResearchConsentContent(onAccept = onAccept, onDecline = onDecline, onOpenPrivacyPolicy = onOpenPrivacyPolicy)
-        }
     }
 }

@@ -32,12 +32,16 @@ Cakupan Mode Cuti adalah peta per `jenis_ibadah` di satu tempat:
 |---|---|
 | sholat_wajib, sholat_sunnah, qadha_sholat, puasa | NONAKTIF (perilaku lama) |
 | dzikir | **TETAP_AKTIF** |
-| tilawah, iqro | TETAP_AKTIF (perilaku v1.2.0) |
+| tilawah (bacaan harian, hafalan, murajaah), iqro | NONAKTIF: disembunyikan (`TILAWAH_SAAT_CUTI = false`) |
 
 Alasan dzikir tetap aktif (sementara, perlu dikonfirmasi pakar): dzikir tidak mensyaratkan suci
 dari hadats besar, sehingga menyembunyikannya bisa terbaca sebagai larangan. Selama Mode Cuti,
 habit dzikir tetap tampil dan tetap masuk penyebut rasio. Bila pakar memutuskan lain, ubah nilai
 `DZIKIR` di peta itu; Beranda, Statistik, dan Profil membacanya dari sana.
+Tilawah dan Iqro disembunyikan selama Mode Cuti (keputusan pemilik proyek 2026-11-22, menunggu pakar):
+kartu Beranda, pencatatan, pengingat, dan teks banner membaca satu konstanta
+`ModeCutiPolicy.TILAWAH_SAAT_CUTI`. Bila pakar membolehkan, ubah menjadi `true`. Tidak ada baris
+"udzur" untuk tilawah; catatan lama tetap tampil di Statistik.
 Catatan: kode lama sholat/puasa masih memeriksa kategori secara langsung (nilainya sama dengan peta).
 
 ## Keputusan desain (final)
@@ -105,7 +109,8 @@ semuanya nullable; migrasi 14→15 hanya `ALTER TABLE ADD COLUMN`).
 - Isi `bacaan` ke-9 entri dan `target_default`.
 - Pemetaan waktu default tiap slug (terutama `tahlil` dan `asmaul_husna` sebagai `bebas`).
 - Acuan selisih adzan: dzikir pagi diukur dari Subuh, dzikir petang dari Ashar.
-- Cakupan Mode Cuti terhadap dzikir (saat ini: TETAP_AKTIF; lihat bagian "Mode Cuti" di atas).
+- Cakupan Mode Cuti terhadap dzikir (saat ini: TETAP_AKTIF) dan tilawah/iqro (saat ini: disembunyikan);
+  lihat bagian "Mode Cuti" di atas.
 
 ## Keputusan yang sudah ditutup
 

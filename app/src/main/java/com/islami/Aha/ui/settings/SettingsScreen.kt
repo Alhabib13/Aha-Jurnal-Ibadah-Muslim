@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.*
-import com.islami.Aha.ui.onboarding.PanduanPengingatLayar
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,12 +59,12 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit = {},
     onNavigateToLogin: (String?) -> Unit = {},
     onNavigateToPrivacyData: () -> Unit = {},
-    onNavigateToAccountSecurity: () -> Unit = {}
+    onNavigateToAccountSecurity: () -> Unit = {},
+    /** Panduan "Agar pengingat tidak terlewat", sama dengan di onboarding. */
+    onNavigateToPanduanPengingat: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    // Panduan Autostart & baterai (HP Xiaomi/Oppo/Vivo/Huawei dkk.), sama dengan di onboarding.
-    var panduanDibuka by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -170,28 +169,8 @@ fun SettingsScreen(
         onShowGenderDialog = viewModel::showGenderDialog,
         onHideGenderDialog = viewModel::hideGenderDialog,
         onSetGenderProfile = viewModel::setGenderProfile,
-        onFixNotificationClick = { panduanDibuka = true }
+        onFixNotificationClick = onNavigateToPanduanPengingat
     )
-    if (panduanDibuka) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { panduanDibuka = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            androidx.compose.foundation.layout.Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                androidx.compose.material3.TextButton(
-                    onClick = { panduanDibuka = false },
-                    modifier = Modifier.padding(start = 8.dp, top = 4.dp)
-                ) { Text("Tutup") }
-                PanduanPengingatLayar(labelLanjut = "Selesai") { panduanDibuka = false }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -280,7 +259,8 @@ fun SettingsScreenContent(
                             iconBackground = WarningAmber.copy(alpha = 0.14f),
                             iconTint = WarningAmber,
                             title = "Agar pengingat tidak terlewat",
-                            subtitle = "Autostart & penghemat baterai HP ini",
+                            subtitle = if (com.islami.Aha.util.AutoStartHelper.layarAutostartAda(LocalContext.current))
+                                "Autostart & penghemat baterai HP ini" else "Penghemat baterai HP ini",
                             onClick = onFixNotificationClick
                         )
                         SettingsDivider()

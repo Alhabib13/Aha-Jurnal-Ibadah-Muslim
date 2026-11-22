@@ -96,11 +96,6 @@ import com.islami.Aha.util.LocationHelper
 import com.islami.Aha.util.rememberLocationPermissionState
 import com.islami.Aha.util.rememberNotificationPermissionState
 import com.islami.Aha.ui.home.components.*
-import com.islami.Aha.ui.onboarding.KonfirmasiProfilIbadah
-import com.islami.Aha.ui.onboarding.PilihProfil
-import com.islami.Aha.ui.onboarding.PilihUsia
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 
 internal const val CATEGORY_SHOLAT = "Sholat"
 internal const val CATEGORY_PUASA = "Puasa"
@@ -120,7 +115,10 @@ fun HomeScreen(
     onNavigateToAddDzikir: () -> Unit = onNavigateToAddHabit,
     onNavigateToSettings: () -> Unit,
     /** Paket 3: "Tautkan akun" (login/daftar menautkan akun anonim, UID tetap). */
-    onNavigateToLogin: () -> Unit = {}
+    onNavigateToLogin: () -> Unit = {},
+    /** Alur "Ikut penelitian" dan "Lengkapi profil": layar sendiri (lihat Navigation). */
+    onIkutPenelitian: () -> Unit = {},
+    onLengkapiProfil: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -129,8 +127,6 @@ fun HomeScreen(
     var showLocationPermissionBanner by rememberSaveable { mutableStateOf(false) }
     var showLocationPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var showLocationServiceDialog by rememberSaveable { mutableStateOf(false) }
-    var lengkapiProfilDibuka by rememberSaveable { mutableStateOf(false) }
-    var alurIkutDibuka by rememberSaveable { mutableStateOf(false) }
     var hasPromptedLocationPermission by rememberSaveable { mutableStateOf(false) }
     var hasPromptedLocationService by rememberSaveable { mutableStateOf(false) }
     var hasAutoRequestedLocationPermission by rememberSaveable { mutableStateOf(false) }
@@ -275,55 +271,13 @@ fun HomeScreen(
             onSaveTilawahSession = viewModel::saveTilawahSession,
             onSetTilawahPenanda = viewModel::setTilawahPenanda,
             onSetTilawahTarget = viewModel::setTilawahTarget,
-            onLengkapiProfil = { lengkapiProfilDibuka = true },
+            onLengkapiProfil = onLengkapiProfil,
             onTundaLengkapiProfil = viewModel::tundaLengkapiProfil,
             onTautkanAkun = onNavigateToLogin,
-            onIkutPenelitian = { alurIkutDibuka = true },
+            onIkutPenelitian = onIkutPenelitian,
             onTundaIkutPenelitian = viewModel::tundaKartuAjakan,
             onJadikanHabitPuasa = viewModel::jadikanHabitPuasa
         )
-
-        if (lengkapiProfilDibuka) {
-            com.islami.Aha.ui.components.DialogLayarPenuh(onDismissRequest = { lengkapiProfilDibuka = false }) {
-                    androidx.compose.material3.TextButton(
-                        onClick = { lengkapiProfilDibuka = false },
-                        modifier = Modifier.padding(start = 8.dp, top = 4.dp)
-                    ) { Text("Tutup") }
-                    // Pengguna dari v1.1.1: jenis kelamin ditegaskan dulu, baru usia & kesibukan.
-                    // Yang dulu melewati "Profil ibadahmu": jenis kelamin dipilih dulu.
-                    val perluKonfirmasi = uiState.konfirmasiGender
-                    var genderDitegaskan by rememberSaveable { mutableStateOf<String?>(null) }
-                    if (perluKonfirmasi != null && genderDitegaskan == null) {
-                        KonfirmasiProfilIbadah(awal = perluKonfirmasi, onBenar = { genderDitegaskan = it.name })
-                    } else if (uiState.pilihGender && genderDitegaskan == null) {
-                        PilihProfil(
-                            onSimpan = { gender ->
-                                if (uiState.usiaLengkap) {
-                                    viewModel.simpanJenisKelamin(gender)
-                                    lengkapiProfilDibuka = false
-                                } else {
-                                    genderDitegaskan = gender.name
-                                }
-                            },
-                            onNanti = { lengkapiProfilDibuka = false }
-                        )
-                    } else {
-                        // Peserta lama: cukup umur (kesibukan hanya ditanya bila masih kosong).
-                        val statusAwal = com.islami.Aha.util.UserPreferencesManager.statusAktivitas.value
-                        PilihUsia(
-                            umurAwal = com.islami.Aha.util.UserPreferencesManager.umur.value,
-                            statusAwal = statusAwal,
-                            tanyaStatus = statusAwal == null,
-                            labelLanjut = "Simpan",
-                            onLanjut = { umur, izinWali, status ->
-                                val gender = genderDitegaskan?.let { com.islami.Aha.util.GenderProfile.valueOf(it) }
-                                viewModel.simpanLengkapiProfil(umur, izinWali, status, gender)
-                                lengkapiProfilDibuka = false
-                            }
-                        )
-                    }
-            }
-        }
 
         if (uiState.showKhatamDialog) {
             KhatamDialog(onDismiss = viewModel::dismissKhatamDialog)
@@ -373,33 +327,16 @@ fun HomeScreen(
             null -> Unit
         }
 
-        if (alurIkutDibuka) {
-            AlurIkutPenelitian(
-                viewModel = viewModel,
-                onTutup = { alurIkutDibuka = false },
-                onOpenPrivacyPolicy = {
-                    context.startActivity(
-                        android.content.Intent(context, com.islami.Aha.ui.settings.LegalDocumentActivity::class.java).apply {
-                            putExtra(
-                                com.islami.Aha.ui.settings.LegalDocumentActivity.EXTRA_DOCUMENT_TYPE,
-                                com.islami.Aha.ui.settings.LegalDocumentActivity.DOC_PRIVACY
-                            )
-                        }
-                    )
-                }
-            )
-        }
-
         // Ajakan setelah mencentang satu ibadah, tidak bertabrakan dengan pertanyaan sholat / Mode Cuti.
         val ajakan = uiState.ajakanSheet
         if (ajakan != null && uiState.pertanyaanSholat == null && uiState.dialogModeCuti == null &&
-            uiState.pertanyaanCuti == null && !uiState.showKhatamDialog && !alurIkutDibuka && !lengkapiProfilDibuka
+            uiState.pertanyaanCuti == null && !uiState.showKhatamDialog
         ) {
             com.islami.Aha.ui.home.components.AjakanPenelitianSheet(
                 jenis = ajakan,
                 onAksi = {
                     viewModel.tutupAjakanSheet()
-                    if (ajakan == AjakanPenelitian.IKUT) alurIkutDibuka = true else lengkapiProfilDibuka = true
+                    if (ajakan == AjakanPenelitian.IKUT) onIkutPenelitian() else onLengkapiProfil()
                 },
                 onNanti = viewModel::tutupAjakanSheet
             )
@@ -721,7 +658,8 @@ fun HomeScreenContent(
                     selectedCategory = uiState.selectedMainCategory,
                     comingSoonCategories = uiState.comingSoonCategories,
                     onSelectCategory = onSelectMainCategory,
-                    getBadge = { uiState.getCategoryBadge(it) }
+                    getBadge = { uiState.getCategoryBadge(it) },
+                    tampil = uiState::kategoriTampil
                 )
             }
 

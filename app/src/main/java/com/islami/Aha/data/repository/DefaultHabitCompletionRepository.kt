@@ -118,6 +118,9 @@ class DefaultHabitCompletionRepository @Inject constructor(
      * (lihat [ResearchLogRepository.keteranganWaktu]); [jawabanTerlambat] = jawaban "Kapan kamu sholat?"
      * bila dicentang setelah waktunya habis, [alasanQadha] = alasan bila jawabannya qadha,
      * [caraSholat] = pilihan di kartu (null = tidak ditanya, mis. dari notifikasi).
+     *
+     * [onTersimpanLokal] dipanggil begitu catatan tersimpan di HP, SEBELUM sinkronisasi ke server
+     * (yang bisa beberapa detik atau gagal). Tidak dipanggil bila tidak ada yang berubah.
      */
     suspend fun setCompleted(
         habitId: Int,
@@ -127,7 +130,8 @@ class DefaultHabitCompletionRepository @Inject constructor(
         jawabanTerlambat: String? = null,
         alasanQadha: String? = null,
         caraSholat: String? = null,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        onTersimpanLokal: () -> Unit = {}
     ): Hasil? {
         ensureDailyReset()
         val habit = habitDao.getHabitById(habitId) ?: return null
@@ -172,6 +176,7 @@ class DefaultHabitCompletionRepository @Inject constructor(
             // Jumat dan Dzuhur saling meniadakan: slot tengah hari hanya punya satu baris.
             researchLogRepository.remove(lawan, dateKey)
         }
+        onTersimpanLokal()
         researchLogRepository.scheduleUpload()
         AhaWidgetUpdater.requestUpdate(context)
         // Sync ke Firestore (gagal → tetap tersimpan lokal, worker mengulang saat online)

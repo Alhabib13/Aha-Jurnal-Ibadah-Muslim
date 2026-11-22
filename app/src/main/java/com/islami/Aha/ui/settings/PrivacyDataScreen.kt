@@ -223,10 +223,26 @@ class PrivacyDataViewModel @Inject constructor(
     fun messageShown() = _uiState.update { it.copy(message = null) }
 }
 
+/** Pemilih domisili manual, layar sendiri; menyimpan lewat [viewModel] milik Privasi & Data. */
+@Composable
+fun PilihDomisiliLayar(viewModel: PrivacyDataViewModel, onTutup: () -> Unit) {
+    com.islami.Aha.ui.components.LayarPenuh(onTutup = onTutup) {
+        PilihDomisili(
+            onPilih = { prov, kab ->
+                viewModel.simpanDomisiliManual(prov, kab)
+                onTutup()
+            },
+            onLewati = null
+        )
+    }
+}
+
 /** Pengaturan › Privasi & Data: ikut/berhenti penelitian, hapus data penelitian, profil terkunci. */
 @Composable
 fun PrivacyDataScreen(
     onNavigateBack: () -> Unit,
+    /** Domisili manual (izin lokasi ditolak): buka layar pemilih. */
+    onPilihDomisili: () -> Unit = {},
     viewModel: PrivacyDataViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -432,13 +448,11 @@ fun PrivacyDataScreen(
         }
     }
 
-    if (uiState.pilihDomisiliDibuka) {
-        com.islami.Aha.ui.components.DialogLayarPenuh(onDismissRequest = viewModel::tutupPilihDomisili) {
-                TextButton(onClick = viewModel::tutupPilihDomisili, modifier = Modifier.padding(start = 8.dp, top = 4.dp)) { Text("Tutup") }
-                PilihDomisili(
-                    onPilih = { prov, kab -> viewModel.simpanDomisiliManual(prov, kab) },
-                    onLewati = null
-                )
+    // Sinyal sekali pakai dari ketukan "Domisili" tanpa izin lokasi: pemilihnya layar sendiri.
+    LaunchedEffect(uiState.pilihDomisiliDibuka) {
+        if (uiState.pilihDomisiliDibuka) {
+            viewModel.tutupPilihDomisili()
+            onPilihDomisili()
         }
     }
 

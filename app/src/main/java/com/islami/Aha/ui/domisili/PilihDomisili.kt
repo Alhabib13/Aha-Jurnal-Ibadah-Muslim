@@ -44,7 +44,7 @@ private const val BATAS_TANPA_CARI = 10
  * Sumber daftarnya satu file data ([WilayahIndonesia.ASSET]); selama isinya contoh, layar ini
  * menandainya dengan jelas.
  *
- * Dipakai di dalam Column yang mengisi layar (onboarding / dialog layar penuh).
+ * Dipakai di dalam Column yang mengisi layar (LayarPenuh).
  */
 @Composable
 fun ColumnScope.PilihDomisili(

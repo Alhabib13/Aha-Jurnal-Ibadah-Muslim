@@ -228,7 +228,7 @@ class HomeViewModel @Inject constructor(
         }
         viewModelScope.launch {
             UserPreferencesManager.isHaidhMode.collect { enabled ->
-                _uiState.update { it.copy(isHaidhMode = enabled) }
+                _uiState.update { it.denganModeCuti(enabled) }
             }
         }
         viewModelScope.launch {
@@ -837,12 +837,11 @@ class HomeViewModel @Inject constructor(
             val hasil = defaultHabitCompletion.setCompleted(
                 habit.id, willComplete, sumber,
                 jawabanTerlambat = jawabanTerlambat,
-                caraSholat = if (willComplete) researchLogRepository.caraSholatTerakhir() else null
+                caraSholat = if (willComplete) researchLogRepository.caraSholatTerakhir() else null,
+                // Ajakan tampil begitu tersimpan di HP, tidak menunggu sinkronisasi.
+                onTersimpanLokal = { if (willComplete) setelahMencentang() }
             ) ?: return@launch
-            if (willComplete) {
-                com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
-                setelahMencentang()
-            }
+            if (willComplete) com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
             val syncStatus = hasil.syncStatus
             if (syncStatus.hasIssue) {
                 showSyncNotice(syncStatus.userMessage ?: DEFAULT_OFFLINE_NOTICE)
@@ -1255,6 +1254,7 @@ class HomeViewModel @Inject constructor(
         dari: com.islami.Aha.data.quran.AyatPosition,
         sampai: com.islami.Aha.data.quran.AyatPosition
     ) {
+        if (tilawahDitolakCuti()) return
         launchSafely("saveTilawahSession") {
             val range = com.islami.Aha.data.quran.QuranCalculator.hitung(dari, sampai) ?: return@launchSafely
             if (!researchLogRepository.addTilawahSession(jenis, range, todayKeyFlow.value)) return@launchSafely
@@ -1290,7 +1290,18 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Pengaman pencatatan: layarnya sudah disembunyikan (ModeCutiPolicy), tetapi ketukan terakhir bisa tiba belakangan. */
+    private fun tilawahDitolakCuti(): Boolean {
+        val cuti = UserPreferencesManager.isHaidhMode.value
+        val aktif = com.islami.Aha.data.research.ModeCutiPolicy.aktif(
+            com.islami.Aha.data.research.ResearchSchema.Jenis.TILAWAH, cuti
+        )
+        if (!aktif) showSnackbar("Tilawah tidak dicatat selama Mode Cuti")
+        return !aktif
+    }
+
     fun saveIqro(jilid: Int, halaman: Int) {
+        if (tilawahDitolakCuti()) return
         launchSafely("saveIqro") {
             if (researchLogRepository.saveIqro(jilid, halaman, todayKeyFlow.value)) {
                 researchLogRepository.scheduleUpload()
@@ -1329,6 +1340,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun selectMainCategory(category: String) {
+        if (!_uiState.value.kategoriTampil(category)) return
         _uiState.update { it.copy(selectedMainCategory = category, selectedSubTabIndex = 0) }
     }
     

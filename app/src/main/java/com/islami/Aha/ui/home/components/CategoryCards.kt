@@ -81,7 +81,9 @@ fun CategoryCardsRow(
     selectedCategory: String,
     comingSoonCategories: List<String>,
     onSelectCategory: (String) -> Unit,
-    getBadge: (String) -> String
+    getBadge: (String) -> String,
+    /** Tilawah disembunyikan selama Mode Cuti (lihat ModeCutiPolicy). */
+    tampil: (String) -> Boolean = { true }
 ) {
     // Empat kartu sama lebar dalam satu baris (tanpa geser), sesuai desain baru.
     Row(
@@ -90,7 +92,7 @@ fun CategoryCardsRow(
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        categoryCards.forEach { card ->
+        categoryCards.filter { tampil(it.name) }.forEach { card ->
             val isSelected = card.name == selectedCategory
             val isComingSoon = card.name in comingSoonCategories
             val badge = getBadge(card.name)

@@ -6,18 +6,56 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PanduanPengingatTest {
+    private val dua = listOf(PanduanPengingat.Langkah.AUTOSTART, PanduanPengingat.Langkah.BATERAI)
+    private val baterai = listOf(PanduanPengingat.Langkah.BATERAI)
+
     @Test
-    fun `merek dengan penghemat baterai agresif mendapat panduan`() {
+    fun `merek autostart mendapat dua langkah`() {
         listOf(
             "Xiaomi" to "Redmi", "Xiaomi" to "POCO", "Xiaomi" to "xiaomi", "OPPO" to "OPPO", "realme" to "realme",
-            "vivo" to "vivo", "vivo" to "iQOO", "HUAWEI" to "HUAWEI", "HONOR" to "HONOR"
-        ).forEach { (pabrik, merek) -> assertTrue("$pabrik/$merek", PanduanPengingat.berlakuUntuk(pabrik, merek)) }
+            "vivo" to "vivo", "vivo" to "iQOO", "HUAWEI" to "HUAWEI", "HONOR" to "HONOR", "OnePlus" to "OnePlus",
+            "INFINIX MOBILITY LIMITED" to "Infinix", "TECNO MOBILE LIMITED" to "TECNO"
+        ).forEach { (pabrik, merek) ->
+            assertEquals("$pabrik/$merek", dua, PanduanPengingat.langkahUntuk(pabrik, merek, layarAutostartAda = true))
+        }
     }
 
     @Test
-    fun `merek lain tidak mendapat panduan`() {
-        listOf("samsung" to "samsung", "Google" to "google", "motorola" to "motorola", null to null)
-            .forEach { (pabrik, merek) -> assertFalse("$pabrik/$merek", PanduanPengingat.berlakuUntuk(pabrik, merek)) }
+    fun `layar autostart tidak ada di HP - hanya langkah baterai`() {
+        // Mis. Mi 10T Pro dengan ROM AOSP: pabrikannya Xiaomi, tetapi tanpa Security Center.
+        assertEquals(baterai, PanduanPengingat.langkahUntuk("Xiaomi", "Xiaomi", layarAutostartAda = false))
+        assertEquals(baterai, PanduanPengingat.langkahUntuk("realme", "realme", layarAutostartAda = false))
+    }
+
+    @Test
+    fun `Samsung hanya langkah baterai, Pixel dan merek lain tanpa halaman`() {
+        assertEquals(baterai, PanduanPengingat.langkahUntuk("samsung", "samsung", layarAutostartAda = true))
+        listOf("Google" to "google", "motorola" to "motorola", "asus" to "asus", null to null).forEach { (pabrik, merek) ->
+            assertTrue("$pabrik/$merek", PanduanPengingat.langkahUntuk(pabrik, merek, layarAutostartAda = true).isEmpty())
+        }
+    }
+
+    @Test
+    fun `halaman dilewati hanya bila semua langkah terbaca aktif`() {
+        val (aktif, belum, tidakTahu) = listOf(
+            PanduanPengingat.Status.AKTIF, PanduanPengingat.Status.BELUM, PanduanPengingat.Status.TIDAK_DIKETAHUI
+        )
+        assertTrue(PanduanPengingat.semuaTerbacaAktif(listOf(aktif, aktif)))
+        assertTrue(PanduanPengingat.semuaTerbacaAktif(emptyList())) // merek tanpa halaman
+        assertFalse(PanduanPengingat.semuaTerbacaAktif(listOf(aktif, belum)))
+        // Autostart yang tidak terbaca (di luar MIUI) tidak dianggap aktif.
+        assertFalse(PanduanPengingat.semuaTerbacaAktif(listOf(tidakTahu, aktif)))
+    }
+
+    @Test
+    fun `semua merek autostart punya kandidat layar dan paketnya ada di queries manifest`() {
+        assertEquals(PanduanPengingat.MEREK_AUTOSTART, AutoStartHelper.KANDIDAT.keys)
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        val queries = manifest.substringAfter("<queries>").substringBefore("</queries>")
+        AutoStartHelper.KANDIDAT.values.flatten().map { it.paket }.distinct().forEach {
+            assertTrue(it, queries.contains("android:name=\"$it\""))
+        }
+        assertFalse(manifest.contains("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"))
     }
 
     @Test
@@ -25,6 +63,8 @@ class PanduanPengingatTest {
         assertTrue(PanduanPengingat.petunjukBaterai("Xiaomi", "POCO").contains("Tanpa pembatasan"))
         assertTrue(PanduanPengingat.petunjukBaterai("OPPO", "OPPO").contains("latar belakang"))
         assertTrue(PanduanPengingat.petunjukBaterai("HUAWEI", "HUAWEI").contains("Peluncuran aplikasi"))
+        assertTrue(PanduanPengingat.petunjukBaterai("OnePlus", "OnePlus").contains("mulai otomatis"))
+        assertTrue(PanduanPengingat.petunjukBaterai("samsung", "samsung").contains("Tidak dibatasi"))
     }
 
     @Test

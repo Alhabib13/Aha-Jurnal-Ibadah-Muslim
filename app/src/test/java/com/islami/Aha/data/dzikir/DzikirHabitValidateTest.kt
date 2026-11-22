@@ -84,7 +84,6 @@ class DzikirHabitValidateTest {
     @Test
     fun `peta Mode Cuti - dzikir tetap aktif, sholat dan puasa nonaktif`() {
         assertTrue(ModeCutiPolicy.aktif(ResearchSchema.Jenis.DZIKIR, modeCutiAktif = true))
-        assertTrue(ModeCutiPolicy.aktif(ResearchSchema.Jenis.TILAWAH, modeCutiAktif = true))
         assertFalse(ModeCutiPolicy.aktif(ResearchSchema.Jenis.SHOLAT_WAJIB, modeCutiAktif = true))
         assertFalse(ModeCutiPolicy.aktif(ResearchSchema.Jenis.PUASA, modeCutiAktif = true))
         assertTrue(ModeCutiPolicy.aktif(ResearchSchema.Jenis.PUASA, modeCutiAktif = false))

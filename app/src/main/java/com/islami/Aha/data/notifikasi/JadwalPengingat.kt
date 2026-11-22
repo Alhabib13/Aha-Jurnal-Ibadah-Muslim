@@ -66,7 +66,7 @@ object JadwalPengingat {
     ): List<Sumber> {
         if (!notifikasiGlobalAktif) return emptyList()
         fun dilewatiCuti(nama: String) =
-            modeCuti && (nama.contains("Sholat", ignoreCase = true) || nama.contains("Puasa", ignoreCase = true))
+            !com.islami.Aha.data.research.ModeCutiPolicy.pengingatAktif(nama, modeCuti)
 
         val bawaan = habitBawaan
             .filter { it.isReminderEnabled && it.time.isNotBlank() && !dilewatiCuti(it.name) }

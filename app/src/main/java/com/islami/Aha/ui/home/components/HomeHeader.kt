@@ -266,7 +266,9 @@ private fun KartuModeCuti(jadwal: List<JadwalWaktu>) {
             Column {
                 Text("Mode Cuti aktif", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(
-                    "Sholat dan puasa tidak dihitung. Dzikir dan tilawah tetap bisa dicatat.",
+                    "Sholat dan puasa tidak dihitung." +
+                        com.islami.Aha.data.research.ModeCutiPolicy.teksTetapDicatat()
+                            .let { if (it.isEmpty()) "" else " $it." },
                     fontSize = 12.sp,
                     color = TeksLembut,
                     lineHeight = 16.sp

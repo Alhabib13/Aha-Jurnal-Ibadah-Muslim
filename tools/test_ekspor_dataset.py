@@ -199,6 +199,9 @@ class KelengkapanTest(unittest.TestCase):
         logs = [sholat("p", "2026-11-23", d, "udzur") for d in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]]
         logs += [sholat("p", "2026-11-27", "subuh"), sholat("p", "2026-11-27", "jumat"),
                  sholat("p", "2026-11-27", "ashar", "tidak")]
+        # 23 Nov juga punya satu catatan yang ditekan pengguna, jadi hari aktif.
+        logs.append({"_id": "x", "user_id": "p", "tanggal": "2026-11-23", "jenis_ibadah": "dzikir",
+                     "nama_detail": "istighfar", "status": "dikerjakan"})
         b = e.kelengkapan_sholat(logs)[0]
         self.assertEqual(2, b["hari_aktif"])
         self.assertEqual(5, b["udzur"])
@@ -206,6 +209,39 @@ class KelengkapanTest(unittest.TestCase):
         self.assertEqual(1, b["dikerjakan_dzuhur"])
         self.assertEqual(1.0, b["kelengkapan_dzuhur"])      # 1 / (2 - 1)
         self.assertEqual(0.0, b["kelengkapan_ashar"])        # Tertinggal tidak dihitung dikerjakan
+
+    def test_hari_hanya_udzur_otomatis_tidak_aktif(self):
+        # 3 hari udzur penuh + 2 hari suci: aktif 2, dan udzur hari tak aktif tidak mengurangi penyebut.
+        logs = [sholat("p", f"2026-11-{h}", d, "udzur") for h in (23, 24, 25)
+                for d in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]]
+        logs += [sholat("p", f"2026-11-{h}", d) for h in (26, 27) for d in ["subuh", "dzuhur", "ashar", "maghrib"]]
+        b = e.kelengkapan_sholat(logs)[0]
+        self.assertEqual(2, b["hari_aktif"])
+        self.assertEqual(15, b["udzur"])
+        self.assertEqual(round(8 / 10, 4), b["kelengkapan_sholat_wajib"])
+        self.assertEqual(1.0, b["kelengkapan_subuh"])
+        self.assertEqual(0.0, b["kelengkapan_isya"])
+
+    def test_jawaban_udzur_dan_baris_aturan_tidak_membuat_hari_aktif(self):
+        logs = [sholat("p", "2026-11-23", "ashar", "udzur", sumber_pencatatan="konfirmasi_mode_cuti"),
+                sholat("p", "2026-11-24", "ashar", "tidak", status_asli="udzur", aturan_fiqih="uji"),
+                sholat("p", "2026-11-25", "ashar", "tidak")]  # Tertinggal: ditekan pengguna.
+        self.assertEqual(1, e.kelengkapan_sholat(logs)[0]["hari_aktif"])
+
+    def test_minggu_penuh_udzur_tidak_masuk_dataset(self):
+        mulai = datetime.date(2026, 11, 23)
+        logs = e.saring_minggu([sholat("p", f"2026-11-{h}", d, "udzur") for h in range(23, 30)
+                                for d in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]], mulai, 4)
+        m = e.fitur_mingguan(logs, {"p": {"memenuhi_syarat": "ya"}}, mulai)[0]
+        self.assertEqual((0, 35, None, "tidak"), (m["hari_aktif"], m["sholat_wajib_udzur"],
+                                                  m["kelengkapan_sholat_wajib"], m["masuk_dataset"]))
+
+    def test_inferensi_hanya_di_hari_aktif(self):
+        # Hari mulai haid tanpa satu pun catatan pengguna: slot kosong tidak disimpulkan "tidak".
+        logs = [sholat("p", "2026-11-23", d, "udzur") for d in ["ashar", "maghrib", "isya"]]
+        self.assertEqual([], e.inferensi_tidak(logs, {"p": {"jenis_kelamin": "perempuan"}}))
+        logs.append(sholat("p", "2026-11-23", "subuh"))
+        self.assertEqual(["dzuhur"], [l["nama_detail"] for l in e.inferensi_tidak(logs, {"p": {"jenis_kelamin": "perempuan"}})])
 
     def test_seluruhnya_udzur_kosong(self):
         logs = [sholat("p", "2026-11-23", d, "udzur") for d in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]]
@@ -245,9 +281,10 @@ def log_contoh():
         for k in ANGKA:
             if d.get(k) is not None:
                 d[k] = int(float(d[k]))
-        if d["jam_pencatatan"]:
-            w = datetime.datetime.strptime(d["jam_pencatatan"], "%Y-%m-%d %H:%M").replace(tzinfo=e._tz(d["offset_waktu"]))
-            d["jam_pencatatan"] = w.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
+        for k in ("jam_pencatatan", "jam_adzan"):
+            if d.get(k):
+                w = datetime.datetime.strptime(d[k], "%Y-%m-%d %H:%M").replace(tzinfo=e._tz(d["offset_waktu"]))
+                d[k] = w.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
         d["_id"] = f"r{i}"
         logs.append(d)
     return logs
@@ -296,17 +333,16 @@ class ContohDatasetTest(unittest.TestCase):
         return [(b["user_id"], k, b.get(k), c[b["user_id"]][k]) for b in hasil for k in kolom
                 if k != "profil" and not sama(b.get(k), c[b["user_id"]][k])]
 
-    def test_sama_dengan_contoh_bila_penyebut_notifikasi_ikut_contoh(self):
-        m, bulanan = self.hitung(notif_tanpa_udzur=False)
+    def test_semua_kolom_sama_dengan_contoh(self):
+        # Contoh_Dataset (disesuaikan 2026-11-22): hari_aktif & proporsi_dari_notifikasi tanpa udzur.
+        m, bulanan = self.hitung(notif_tanpa_udzur=True)
         self.assertEqual([], self.beda(m, baca_contoh("Dataset_Mingguan"), e.KOLOM_MINGGUAN))
         self.assertEqual([], self.beda(bulanan, baca_contoh("Ringkasan_Bulanan"), e.KOLOM_BULANAN))
 
-    def test_bawaan_penyebut_notifikasi_tanpa_udzur(self):
-        m, _ = self.hitung(notif_tanpa_udzur=True)
+    def test_penyebut_notifikasi_dengan_udzur_hanya_beda_di_kolom_itu(self):
+        m, _ = self.hitung(notif_tanpa_udzur=False)
         beda = self.beda(m, baca_contoh("Dataset_Mingguan"), e.KOLOM_MINGGUAN)
-        # Hanya u_dummy_02 (23 udzur) yang berbeda: 5 dari notifikasi / 33 centang, bukan / 56 catatan.
         self.assertEqual([("u_dummy_02", "proporsi_dari_notifikasi")], [(u, k) for u, k, *_ in beda])
-        self.assertEqual(round(5 / 33, 3), next(b for b in m if b["user_id"] == "u_dummy_02")["proporsi_dari_notifikasi"])
 
     def test_biodata_sama_dengan_contoh(self):
         bio = biodata_contoh()

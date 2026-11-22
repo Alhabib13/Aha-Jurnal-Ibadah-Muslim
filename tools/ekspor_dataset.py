@@ -180,14 +180,16 @@ WAKTU_KELENGKAPAN = ["subuh", "dzuhur", "ashar", "maghrib", "isya"]
 def kelengkapan_sholat(log_lolos, per_minggu=False):
     """
     Fitur kelengkapan sholat wajib per responden (dan per minggu bila per_minggu), lihat docstring
-    modul (A4). Hasil: daftar dict terurut (user_id, minggu_ke) berisi hari_aktif, udzur,
+    modul (A4). hari_aktif = hari dengan >= 1 catatan yang ditekan pengguna (_centang_pengguna); hari yang
+    hanya berisi udzur Mode Cuti tidak aktif, dan udzurnya tidak mengurangi penyebut.
+    Hasil: daftar dict terurut (user_id, minggu_ke) berisi hari_aktif, udzur (semua hari),
     dikerjakan, kelengkapan_sholat_wajib, dan per waktu: dikerjakan_<w>, udzur_<w>, kelengkapan_<w>.
     """
     grup = {}
     for l in log_lolos:
         kunci = (l["user_id"], l.get("minggu_ke") if per_minggu else None)
         g = grup.setdefault(kunci, {"hari": set(), "slot": {}})
-        if l.get("tanggal"):
+        if l.get("tanggal") and _centang_pengguna(l):
             g["hari"].add(l["tanggal"])
         if l.get("jenis_ibadah") == "sholat_wajib":
             waktu = "dzuhur" if l.get("nama_detail") == "jumat" else l.get("nama_detail")
@@ -198,17 +200,20 @@ def kelengkapan_sholat(log_lolos, per_minggu=False):
     for (uid, mg), g in sorted(grup.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
         aktif = len(g["hari"])
         baris = {"user_id": uid, "minggu_ke": mg, "hari_aktif": aktif}
-        total_dik = total_udz = 0
+        total_dik = total_udz = total_udz_aktif = 0
         for w in WAKTU_KELENGKAPAN:
             dik = sum(1 for (_, ww), st in g["slot"].items() if ww == w and st == "dikerjakan")
             udz = sum(1 for (_, ww), st in g["slot"].items() if ww == w and st == "udzur")
-            penyebut = aktif - udz
+            # Penyebut hanya hari aktif, jadi udzur yang dikurangkan juga hanya yang jatuh di hari aktif.
+            udz_aktif = sum(1 for (tgl, ww), st in g["slot"].items() if ww == w and st == "udzur" and tgl in g["hari"])
+            penyebut = aktif - udz_aktif
             baris[f"dikerjakan_{w}"] = dik
             baris[f"udzur_{w}"] = udz
             baris[f"kelengkapan_{w}"] = round(dik / penyebut, 4) if penyebut > 0 else None
             total_dik += dik
             total_udz += udz
-        penyebut = 5 * aktif - total_udz
+            total_udz_aktif += udz_aktif
+        penyebut = 5 * aktif - total_udz_aktif
         baris["dikerjakan"] = total_dik
         baris["udzur"] = total_udz
         baris["kelengkapan_sholat_wajib"] = round(total_dik / penyebut, 4) if penyebut > 0 else None
@@ -230,8 +235,7 @@ HARI_AKTIF_MIN = 4          # minggu masuk dataset bila hari_aktif >= ini
 # Waktu di Biodata (tanggal_mulai, disetujui_pada) tidak membawa zona HP: ditulis dalam WIB.
 ZONA_BIODATA = "+07:00"
 # proporsi_dari_notifikasi: penyebutnya catatan yang ditekan pengguna (= jumlah_checklist, tanpa udzur
-# Mode Cuti dan tanpa baris yang diubah aturan fiqih). Contoh_Dataset memasukkan udzur ke penyebut;
-# isi False untuk mengikuti contoh itu.
+# Mode Cuti dan tanpa baris yang diubah aturan fiqih), sama dengan Contoh_Dataset. False = udzur ikut penyebut.
 NOTIFIKASI_TANPA_UDZUR = True
 # Puasa wajib, tidak dihitung jumlah_puasa_sunnah.
 PUASA_BUKAN_SUNNAH = {"ramadan", "qadha", "nazar"}
@@ -427,9 +431,9 @@ KOLOM_LOG_IBADAH = [
     "user_id", "tanggal", "jenis_ibadah", "nama_detail", "nama_detail_asli", "status", "jumlah", "jilid",
     "jam_pencatatan", "sumber_pencatatan", "jumlah_ayat", "juz", "offset_waktu", "selisih_menit_dari_adzan",
     "mode_pencatatan", "waktu_dzikir", "target_hitungan", "durasi_detik", "keterangan_waktu",
-    "alasan_tertinggal", "cara_sholat", "terkait_sholat", "kasus_batas_cuti",
+    "alasan_tertinggal", "cara_sholat", "terkait_sholat", "kasus_batas_cuti", "jam_adzan",
     # Tambahan (tidak ada di contoh).
-    "jam_adzan", "jadwal_tidak_tersedia", "minggu_ke", "status_asli", "aturan_fiqih", "menit_sejak_masuk", "id_log",
+    "jadwal_tidak_tersedia", "minggu_ke", "status_asli", "aturan_fiqih", "menit_sejak_masuk", "id_log",
 ]
 
 
@@ -622,7 +626,9 @@ KETERANGAN = [
     "Syarat pengguna (Biodata.memenuhi_syarat): menyetujui & belum berhenti, umur >= 18, negara Indonesia, "
     "bukan akun anonim. Akun di AKUN_DIKECUALIKAN dibuang seluruhnya.",
     "Syarat minggu (Dataset_Mingguan.masuk_dataset): pengguna memenuhi syarat dan hari_aktif >= 4.",
-    "Kelengkapan sholat = dikerjakan / (hari_aktif - udzur); hari tanpa catatan tidak dihitung. Dzuhur termasuk Jumat.",
+    "hari_aktif: hari dengan minimal satu catatan yang ditekan pengguna; hari yang hanya berisi udzur Mode Cuti tidak aktif.",
+    "Kelengkapan sholat = dikerjakan / (5 x hari_aktif - udzur pada hari aktif); hari tanpa catatan tidak dihitung. "
+    "Dzuhur termasuk Jumat. sholat_wajib_udzur tetap menghitung udzur di semua hari.",
     "rata_selisih hanya dari catatan keterangan_waktu = tepat_waktu.",
     "proporsi_berjamaah & proporsi_masjid: pembaginya sholat wajib dikerjakan yang cara_sholat-nya terisi.",
     "jumlah_checklist: catatan yang ditekan pengguna; udzur Mode Cuti dan baris hasil aturan fiqih tidak dihitung.",
@@ -667,7 +673,7 @@ def _tz(offset):
 def inferensi_tidak(log_lolos, users, dzikir_habits=None):
     """
     Baris "tidak" yang disimpulkan, TIDAK pernah ditulis aplikasi:
-      - hanya pada hari yang punya >= 1 catatan apa pun dari responden itu (keputusan B);
+      - hanya pada hari aktif: >= 1 catatan yang ditekan responden itu (keputusan B, sama dengan hari_aktif);
       - sholat wajib: 5 slot; slot tengah hari = jumat bagi laki-laki di hari Jumat, selain itu
         dzuhur; slot yang sudah punya baris (dikerjakan / tidak / udzur) dilewati, jadi hari
         Mode Cuti tidak pernah disimpulkan "tidak";
@@ -682,7 +688,7 @@ def inferensi_tidak(log_lolos, users, dzikir_habits=None):
         per_hari.setdefault((l["user_id"], l.get("tanggal")), []).append(l)
     hasil = []
     for (uid, tanggal), baris in sorted(per_hari.items()):
-        if not tanggal:
+        if not tanggal or not any(_centang_pengguna(b) for b in baris):
             continue
         hari = datetime.date.fromisoformat(tanggal)
         ada = {(b.get("jenis_ibadah"), b.get("nama_detail")) for b in baris}

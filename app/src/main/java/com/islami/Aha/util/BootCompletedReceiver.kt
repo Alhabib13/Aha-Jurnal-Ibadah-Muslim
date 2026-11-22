@@ -54,7 +54,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     val isHaidh = com.islami.Aha.util.UserPreferencesManager.isHaidhMode.value
                     
                     userRepository.getActiveReminderHabits().forEach { habit ->
-                        if (isHaidh && (habit.name.contains("Sholat", ignoreCase = true) || habit.name.contains("Puasa", ignoreCase = true))) {
+                        if (!com.islami.Aha.data.research.ModeCutiPolicy.pengingatAktif(habit.name, isHaidh)) {
                             return@forEach // Skip schedule
                         }
                         val parts = habit.reminderTime?.split(":") ?: return@forEach
@@ -72,7 +72,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     }
 
                     habitDao.getActiveReminderHabits().forEach { habit ->
-                        if (isHaidh && (habit.name.contains("Sholat", ignoreCase = true) || habit.name.contains("Puasa", ignoreCase = true))) {
+                        if (!com.islami.Aha.data.research.ModeCutiPolicy.pengingatAktif(habit.name, isHaidh)) {
                             return@forEach // Skip schedule
                         }
                         val parts = habit.time.split(":")
