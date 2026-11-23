@@ -43,8 +43,9 @@ resmi Kemendagri, serta titik pusat tiap kab/kota (lat/lon, 4 desimal). Titik in
 sholat saat domisili dipilih manual tanpa izin lokasi (A3.3). Titik hanya disimpan di HP dan tidak dikirim.
 
 - Sumber: [cahyadsn/wilayah](https://github.com/cahyadsn/wilayah) rilis **v2026.11** (10 November 2026), lisensi MIT.
-  - `db/wilayah.sql` (kode & nama; kepala file: Kepmendagri No 300.2.2-2138 Tahun 2025, suntingan
-    terakhir 2026-02-13). README repo itu menyebut Kepmendagri No 300.2.2-2430 Tahun 2025.
+  - `db/wilayah.sql` (kode & nama): **Keputusan Menteri Dalam Negeri Nomor 300.2.2-2138 Tahun 2025**
+    (kepala file; suntingan terakhir 2026-02-13). Nomor 300.2.2-2430 Tahun 2025 yang disebut README repo itu
+    hanya untuk data **kode pulau** (catatan rilis v2026.7, 2026-05-07), bukan wilayah administrasi.
   - `db/wilayah_level_1_2.sql` (titik pusat kab/kota).
 - Koreksi: titik Kabupaten Wakatobi (74.07) di sumber tertulis bujur 23,5389. Ditulis 123,5389
   (ibu kota Wangi-Wangi). Koreksi ini ada di `KOREKSI` pada skrip.

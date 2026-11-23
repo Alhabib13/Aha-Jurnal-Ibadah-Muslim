@@ -204,11 +204,17 @@ private fun KartuDzikir(h: DzikirHabitUi, onRecord: () -> Unit, onUndo: () -> Un
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Belum dicatat hari ini", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (h.terbukaPukul != null) TeksTerbukaPukul(h.terbukaPukul)
+                    else Text("Belum dicatat hari ini", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            val context = androidx.compose.ui.platform.LocalContext.current
             Button(
-                onClick = onRecord,
+                onClick = {
+                    if (h.terbukaPukul != null && !h.dicatatHariIni) android.widget.Toast.makeText(
+                        context, teksPesanTerkunci(h.nama, h.terbukaPukul), android.widget.Toast.LENGTH_SHORT
+                    ).show() else onRecord()
+                },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = HijauAksen, contentColor = TeksDiHijau),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)

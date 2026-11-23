@@ -137,7 +137,7 @@ object HitungJadwalSholat {
  */
 class JadwalSholatTersimpan(private val prefs: SharedPreferences) {
 
-    enum class Sumber { TERSIMPAN, HITUNG_LOKAL }
+    enum class Sumber { TERSIMPAN, HITUNG_LOKAL, PERKIRAAN }
 
     data class Hasil(val jadwal: JadwalHari, val zona: ZoneId, val sumber: Sumber)
 
@@ -193,6 +193,13 @@ class JadwalSholatTersimpan(private val prefs: SharedPreferences) {
         val zona = lok.zona ?: zonaHp
         return Hasil(HitungJadwalSholat.hitung(tanggal, lok.lat, lok.lon, zona), zona, Sumber.HITUNG_LOKAL)
     }
+
+    /**
+     * P2.1: seperti [untukTanggal], tetapi bila tidak ada lokasi sama sekali dipakai [JadwalPerkiraan] (kota
+     * acuan zona waktu HP). Selalu ada jadwal lengkap, jadi kunci kartu selalu berlaku.
+     */
+    fun untukTanggalAtauPerkiraan(tanggal: LocalDate, zonaHp: ZoneId = ZoneId.systemDefault()): Hasil =
+        untukTanggal(tanggal, zonaHp) ?: Hasil(JadwalPerkiraan.hitung(tanggal, zonaHp), zonaHp, Sumber.PERKIRAAN)
 
     /** Banyak tanggal tersimpan mulai [hariIni] (untuk memutuskan perlu tidaknya mengambil ulang). */
     fun jumlahHariKeDepan(hariIni: LocalDate): Int = baca()?.hari?.keys?.count { !it.isBefore(hariIni) } ?: 0

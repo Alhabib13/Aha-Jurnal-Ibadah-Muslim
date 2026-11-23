@@ -64,6 +64,8 @@ AKUN_DIKECUALIKAN = {
     "XeBUPqWyjEWS40m6BHLstKZYBxV2": "HP uji Mi 10T Pro (akun tanpa login, 8 Nov 2026)",
     "WNSsz2TYaUZ7SjQIBxTovUiBokI2": "akun pengembang (login Firebase CLI), dicek di Auth 23 Nov 2026",
     "K9y5u9KFWzYc51nL2xZjsgvkVn62": "akun anonim dari tes otomatis build debug, 21 Nov 2026 (tanpa profil)",
+    "ktOpsvakxZWfHcOMHbu7By43EuH3": "akun anonim uji manual 22-23 Nov",
+    "wCG8HvRMM4S7zQHgj0CmDi2EocP2": "akun anonim uji manual 22-23 Nov",
 }
 
 # Urutan kolom CSV = field `logs` (ResearchSchema.Log). Field tak dikenal ditambahkan di belakang.

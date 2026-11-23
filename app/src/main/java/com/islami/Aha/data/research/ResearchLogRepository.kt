@@ -275,12 +275,41 @@ class ResearchLogRepository @Inject constructor(
         JendelaSholat.waktuDzikirSetelah(detail, hari, jadwal.jadwal, jadwal.zona, besok)
     }.getOrNull()
 
+    /** Jadwal tanggal ibadah untuk jendela & kunci kartu; tanpa lokasi = jadwal perkiraan zona HP (P2.1). */
     private fun jadwalDanBesok(tanggal: String): Triple<java.time.LocalDate, JadwalSholatTersimpan.Hasil, com.islami.Aha.data.jadwal.JadwalHari?>? {
         val hari = runCatching { java.time.LocalDate.parse(tanggal) }.getOrNull() ?: return null
-        val jadwal = jadwalTersimpan.untukTanggal(hari) ?: return null
-        val besok = jadwalTersimpan.untukTanggal(hari.plusDays(1))?.takeIf { it.zona == jadwal.zona }?.jadwal
+        val jadwal = jadwalTersimpan.untukTanggalAtauPerkiraan(hari)
+        val besok = jadwalTersimpan.untukTanggalAtauPerkiraan(hari.plusDays(1)).takeIf { it.zona == jadwal.zona }?.jadwal
         return Triple(hari, jadwal, besok)
     }
+
+    /**
+     * P1: status jendela waktu kartu [slot] pada [tanggal] di [nowMs] ([com.islami.Aha.data.jadwal.JendelaIbadah]).
+     * Dipakai repository untuk MENOLAK centang sebelum waktunya (jalur mana pun: Beranda, notifikasi, Statistik).
+     */
+    fun kunciWaktu(
+        slot: IbadahSlot?,
+        tanggal: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): com.islami.Aha.data.jadwal.JendelaIbadah.Status {
+        val (hari, jadwal, besok) = jadwalDanBesok(tanggal) ?: return com.islami.Aha.data.jadwal.JendelaIbadah.Status.Terbuka
+        return com.islami.Aha.data.jadwal.JendelaIbadah.status(
+            slot?.jenisIbadah, slot?.namaDetail, hari, nowMs, jadwal.zona, jadwal.jadwal, besok
+        )
+    }
+
+    /** Tanggal ibadah untuk centang [slot] sekarang (tahajud/witir sebelum Subuh = malam sebelumnya). */
+    fun tanggalPencatatan(slot: IbadahSlot?, nowMs: Long = System.currentTimeMillis()): String {
+        val zona = java.time.ZoneId.systemDefault()
+        val hari = java.time.Instant.ofEpochMilli(nowMs).atZone(zona).toLocalDate()
+        val jadwal = jadwalTersimpan.untukTanggalAtauPerkiraan(hari, zona)
+        return com.islami.Aha.data.jadwal.JendelaIbadah.tanggalPencatatan(
+            slot?.jenisIbadah, slot?.namaDetail, nowMs, jadwal.zona, jadwal.jadwal
+        ).toString()
+    }
+
+    /** Sumber jadwal hari ini (Beranda: banner "Jadwal perkiraan"). */
+    fun sumberJadwal(tanggal: java.time.LocalDate): JadwalSholatTersimpan.Sumber = jadwalTersimpan.untukTanggalAtauPerkiraan(tanggal).sumber
 
     /**
      * keterangan_waktu otomatis untuk centang sholat wajib [detail] pada [tanggal] di [nowMs]:
@@ -290,7 +319,10 @@ class ResearchLogRepository @Inject constructor(
      */
     fun keteranganWaktu(detail: String?, tanggal: String, nowMs: Long, jawabanTerlambat: String?): String? =
         when (jendelaSholat(detail, tanggal)?.posisi(nowMs)) {
-            JendelaSholat.Posisi.DALAM_WAKTU -> ResearchSchema.KeteranganWaktu.TEPAT_WAKTU
+            // Jadwal perkiraan (tanpa lokasi): "tepat waktu" tidak bisa dipastikan, jadi tidak diisi.
+            JendelaSholat.Posisi.DALAM_WAKTU -> ResearchSchema.KeteranganWaktu.TEPAT_WAKTU.takeIf {
+                runCatching { sumberJadwal(java.time.LocalDate.parse(tanggal)) }.getOrNull() != JadwalSholatTersimpan.Sumber.PERKIRAAN
+            }
             JendelaSholat.Posisi.SUDAH_HABIS -> jawabanTerlambat.takeIf {
                 it == ResearchSchema.KeteranganWaktu.DICATAT_TERLAMBAT || it == ResearchSchema.KeteranganWaktu.QADHA
             }
@@ -382,7 +414,8 @@ class ResearchLogRepository @Inject constructor(
 
     private fun jadwalModeCuti(tanggal: java.time.LocalDate): JadwalCuti =
         runCatching { jadwalTersimpan.untukTanggal(tanggal) }.getOrNull()?.let { JadwalCuti(it.jadwal, it.zona, false) }
-            ?: JadwalCuti(JADWAL_BAWAAN, java.time.ZoneId.systemDefault(), true)
+            // P2.1: sama dengan jadwal yang tampil di Beranda tanpa lokasi (perkiraan zona HP).
+            ?: java.time.ZoneId.systemDefault().let { z -> JadwalCuti(com.islami.Aha.data.jadwal.JadwalPerkiraan.hitung(tanggal, z), z, true) }
 
     fun slotModeCuti(tanggal: java.time.LocalDate): List<ModeCutiPerJam.SlotWaktu> {
         val hari = jadwalModeCuti(tanggal)
@@ -819,6 +852,8 @@ class ResearchLogRepository @Inject constructor(
     ): String? {
         if (slug !in ResearchSchema.DETAIL_PER_JENIS.getValue(ResearchSchema.Jenis.DZIKIR)) return null
         if (modePencatatan !in ResearchSchema.MODE_PENCATATAN || waktuDzikir !in ResearchSchema.WAKTU_DZIKIR) return null
+        // P1: dzikir pagi/petang sebelum waktunya (dan tanggal mendatang) ditolak.
+        if (kunciWaktu(IbadahSlot(ResearchSchema.Jenis.DZIKIR, slug, null), tanggal, nowMs).terkunci) return null
         val prefix = prefixSesiDzikir(tanggal, slug, idHabit)
         val sesiSebelumnya = researchLogDao.findRecentByPrefix(prefix, nowMs - ResearchSchema.DZIKIR_JENDELA_SESI_MS)
         val sesiMs = sesiSebelumnya?.slotKey?.substringAfterLast('_')?.toLongOrNull() ?: nowMs

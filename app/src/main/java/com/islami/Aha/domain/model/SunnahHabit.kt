@@ -11,5 +11,7 @@ data class SunnahHabit(
     val rakaat: Int? = null,
     val reminderEnabled: Boolean = false,
     val reminderTime: String? = null,
-    val isCompletedToday: Boolean = false
+    val isCompletedToday: Boolean = false,
+    /** Tanggal ibadah centang terakhir (tahajud/witir sebelum Subuh: malam sebelumnya). */
+    val completedDateKey: String? = null
 )

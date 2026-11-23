@@ -18,6 +18,7 @@ import com.islami.Aha.ui.addhabit.AddHabitScreen
 import com.islami.Aha.ui.auth.LoginScreen
 import com.islami.Aha.ui.auth.RegisterScreen
 import com.islami.Aha.ui.components.LayarPenuh
+import com.islami.Aha.ui.domisili.PilihDomisili
 import com.islami.Aha.ui.home.AlurIkutPenelitian
 import com.islami.Aha.ui.home.HomeScreen
 import com.islami.Aha.ui.home.LengkapiProfilLayar
@@ -54,6 +55,8 @@ sealed class Screen(val route: String) {
     object LengkapiProfil : Screen("lengkapi_profil")
     object PanduanPengingat : Screen("panduan_pengingat")
     object PilihDomisili : Screen("pilih_domisili")
+    /** P2.1: kota untuk jadwal sholat (tanpa lokasi); disimpan di HP saja. */
+    object PilihKotaJadwal : Screen("pilih_kota_jadwal")
 }
 
 /** Layar yang mengurus sendiri inset bilah status & navigasi: Scaffold tidak boleh menambahkannya lagi. */
@@ -62,7 +65,8 @@ val ruteInsetSendiri: Set<String> = setOf(
     Screen.IkutPenelitian.route,
     Screen.LengkapiProfil.route,
     Screen.PanduanPengingat.route,
-    Screen.PilihDomisili.route
+    Screen.PilihDomisili.route,
+    Screen.PilihKotaJadwal.route
 )
 
 @Composable
@@ -186,8 +190,23 @@ fun AhaNavHost(
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                 onNavigateToLogin = { navController.navigate(Screen.Login.route) },
                 onIkutPenelitian = { bukaLayar(navController, Screen.IkutPenelitian) },
-                onLengkapiProfil = { bukaLayar(navController, Screen.LengkapiProfil) }
+                onLengkapiProfil = { bukaLayar(navController, Screen.LengkapiProfil) },
+                onPilihKotaJadwal = { bukaLayar(navController, Screen.PilihKotaJadwal) }
             )
+        }
+
+        composable(Screen.PilihKotaJadwal.route) { entry ->
+            val beranda = remember(entry) { navController.getBackStackEntry(Screen.Home.route) }
+            val vm: com.islami.Aha.ui.home.HomeViewModel = hiltViewModel(beranda)
+            val tutup = { tutupLayar(navController, Screen.PilihKotaJadwal) }
+            LayarPenuh(onTutup = tutup) {
+                PilihDomisili(
+                    onPilih = { prov, kab -> vm.pilihKotaJadwal(prov, kab); tutup() },
+                    onLewati = { vm.tutupTawaranPilihKota(); tutup() },
+                    judulProvinsi = "Pilih kota untuk jadwal sholat",
+                    keterangan = "Dipakai untuk menghitung jadwal sholat di HP ini saja. Tidak dikirim ke server."
+                )
+            }
         }
 
         // Memakai HomeViewModel milik Beranda (satu keadaan ajakan / persetujuan).

@@ -49,7 +49,9 @@ private const val BATAS_TANPA_CARI = 10
 fun ColumnScope.PilihDomisili(
     onPilih: (provinsi: String, kabkota: String) -> Unit,
     onLewati: (() -> Unit)?,
-    wilayahUji: WilayahIndonesia? = null
+    wilayahUji: WilayahIndonesia? = null,
+    judulProvinsi: String = "Kamu tinggal di provinsi mana?",
+    keterangan: String = "Cukup kabupaten/kota, untuk penelitian. Alamat lengkap dan lokasi HP tidak diminta."
 ) {
     val context = LocalContext.current
     val wilayah = remember(wilayahUji) { wilayahUji ?: WilayahIndonesia.muat(context) }
@@ -70,12 +72,12 @@ fun ColumnScope.PilihDomisili(
                 }
             }
             Text(
-                if (prov == null) "Kamu tinggal di provinsi mana?" else "Kab/kota di ${prov.nama}?",
+                if (prov == null) judulProvinsi else "Kab/kota di ${prov.nama}?",
                 fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold
             )
         }
         Text(
-            "Cukup kabupaten/kota, untuk penelitian. Alamat lengkap dan lokasi HP tidak diminta.",
+            keterangan,
             fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         val semua = prov?.kabkota ?: wilayah.provinsi.map { it.nama }

@@ -153,6 +153,8 @@ class DefaultHabitCompletionRepository @Inject constructor(
         val researchSlot = slotUntuk(habit, dateKey)
         // Paket 2: waktu sholat yang udzur (Mode Cuti) terkunci; centang dari jalur mana pun ditolak.
         if (completed && researchLogRepository.statusSlot(researchSlot, dateKey) == ResearchSchema.Status.UDZUR) return null
+        // P1: sebelum jendela waktunya terbuka (atau tanggal mendatang) centang ditolak, dari jalur mana pun.
+        if (completed && researchLogRepository.kunciWaktu(researchSlot?.slot, dateKey, nowMs).terkunci) return null
         val lawan = slotLawan(researchSlot)
         val keterangan = if (completed && researchSlot?.slot?.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB) {
             researchLogRepository.keteranganWaktu(researchSlot.slot.namaDetail, dateKey, nowMs, jawabanTerlambat)

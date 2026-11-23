@@ -269,4 +269,66 @@ class ModeCutiPerJamRepoTest {
         assertEquals(112.01, lok.lon, 0.05)
         assertEquals(ResearchSchema.Profil.SUMBER_MANUAL, repo.domisili.baca()!!.sumber)
     }
+    // ---------- P2.5: kasus batas Mode Cuti dengan jam disuntik ----------
+    /** detail -> "status[/kasus_batas]" untuk laporan. */
+    private suspend fun ringkas(tanggal: String = t8) =
+        baris(tanggal).associate { it.namaDetail to (it.status + (it.kasusBatasCuti?.let { k -> "/$k" } ?: "")) }
+
+    @Test
+    fun p25_haidMulaiDiTengahDzuhur(): Unit = runBlocking {
+        repo.periodeCuti.mulai(ms("${t8}T12:30"), ms("${t8}T21:00"))
+        val hasil = repo.sinkronModeCuti(true, nowMs = ms("${t8}T21:00"))
+        android.util.Log.i("P25", "haid mulai 12.30 (tengah Dzuhur): ${ringkas()} tanya=${hasil.tanyaHaid.map { it.detail }}")
+        assertEquals(mapOf(Detail.ASHAR to Status.UDZUR, Detail.MAGHRIB to Status.UDZUR, Detail.ISYA to Status.UDZUR), status())
+        assertEquals(listOf(Detail.DZUHUR), hasil.tanyaHaid.map { it.detail })
+    }
+
+    @Test
+    fun p25_haidSelesaiDiTengahAshar(): Unit = runBlocking {
+        repo.periodeCuti.mulai(ms("2026-11-06T10:00"), ms("2026-11-06T10:00"))
+        repo.periodeCuti.selesai(ms("${t8}T16:00"), ms("${t8}T16:30"))
+        repo.sinkronModeCuti(true, nowMs = ms("${t8}T16:30"))
+        android.util.Log.i("P25", "suci 16.00 (tengah Ashar): ${ringkas()}")
+        assertEquals(mapOf(Detail.SUBUH to Status.UDZUR, Detail.DZUHUR to Status.UDZUR), status())
+        assertEquals(ModeCutiPerJam.SUCI_DI_TENGAH_WAKTU, baris().single { it.namaDetail == Detail.DZUHUR }.kasusBatasCuti)
+    }
+
+    @Test
+    fun p25_haidSelesaiDiTengahIsya(): Unit = runBlocking {
+        repo.periodeCuti.mulai(ms("2026-11-06T10:00"), ms("2026-11-06T10:00"))
+        repo.periodeCuti.selesai(ms("${t8}T20:00"), ms("${t8}T20:10"))
+        repo.sinkronModeCuti(true, nowMs = ms("${t8}T20:10"))
+        android.util.Log.i("P25", "suci 20.00 (tengah Isya): ${ringkas()}")
+        assertEquals(
+            mapOf(Detail.SUBUH to Status.UDZUR, Detail.DZUHUR to Status.UDZUR, Detail.ASHAR to Status.UDZUR, Detail.MAGHRIB to Status.UDZUR),
+            status()
+        )
+        assertEquals(ModeCutiPerJam.SUCI_DI_TENGAH_WAKTU, baris().single { it.namaDetail == Detail.MAGHRIB }.kasusBatasCuti)
+    }
+
+    @Test
+    fun p25_modeCutiMelewatiTengahMalam(): Unit = runBlocking {
+        val t9 = "2026-11-09"
+        repo.periodeCuti.mulai(ms("${t8}T20:00"), ms("${t8}T20:00"))
+        val hasil = repo.sinkronModeCuti(true, nowMs = ms("${t9}T10:00"))
+        android.util.Log.i("P25", "mulai 8 Nov 20.00, kini 9 Nov 10.00: 8=${ringkas()} 9=${ringkas(t9)} tanya=${hasil.tanyaHaid.map { "${it.tanggal}/${it.detail}" }}")
+        assertEquals(emptyMap<String?, String>(), status())
+        assertEquals(mapOf(Detail.SUBUH to Status.UDZUR), status(t9))
+        assertEquals(listOf(Detail.ISYA), hasil.tanyaHaid.map { it.detail })
+    }
+
+    // ---------- P1: penolakan di lapisan data ----------
+    @Test
+    fun p1_repositoryMenolakCentangSebelumJendelaTerbuka(): Unit = runBlocking {
+        val dzuhurId = db.habitDao().getFardhuHabits().single { it.name == "Sholat Dzuhur" }.id
+        assertNull(completion.setCompleted(dzuhurId, true, dateKey = t8, nowMs = ms("${t8}T11:37")))
+        assertNotNull(completion.setCompleted(dzuhurId, true, dateKey = t8, nowMs = ms("${t8}T11:38")))
+        val puasa = IbadahSlot(ResearchSchema.Jenis.PUASA, Detail.SENIN_KAMIS, null)
+        assertTrue(repo.kunciWaktu(puasa, t8, ms("${t8}T04:02")).terkunci)
+        assertTrue(!repo.kunciWaktu(puasa, t8, ms("${t8}T04:03")).terkunci)
+        assertTrue(repo.kunciWaktu(puasa, "2026-11-09", ms("${t8}T23:00")).terkunci) // tanggal mendatang
+        // Dzikir petang sebelum Ashar ditolak, sesudahnya tercatat.
+        assertNull(repo.recordDzikirSession(Detail.DZIKIR_PETANG, "h1", t8, "centang", "petang", nowMs = ms("${t8}T15:01")))
+        assertNotNull(repo.recordDzikirSession(Detail.DZIKIR_PETANG, "h1", t8, "centang", "petang", nowMs = ms("${t8}T15:02")))
+    }
 }

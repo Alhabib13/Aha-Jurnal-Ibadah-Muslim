@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,8 +55,11 @@ fun SunnahHabitCard(
     tertinggal: Boolean = false,
     /** null = kartu tanpa tombol Tertinggal. */
     onTertinggal: (() -> Unit)? = null,
-    onBatalTertinggal: () -> Unit = {}
+    onBatalTertinggal: () -> Unit = {},
+    /** P1: "HH.MM" jendela waktunya terbuka; non-null = kartu terkunci (ketukan hanya memberi tahu). */
+    terbukaPukul: String? = null
 ) {
+    val terkunci = terbukaPukul != null && !sunnahHabit.isCompletedToday
     val completionStateDescription = if (sunnahHabit.isCompletedToday) {
         stringResource(R.string.home_completed_cd)
     } else {
@@ -126,7 +130,8 @@ fun SunnahHabitCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (onTertinggal != null) {
+                if (terkunci) TeksTerbukaPukul(terbukaPukul!!)
+                if (onTertinggal != null && !terkunci) {
                     AksiTertinggal(
                         selesai = sunnahHabit.isCompletedToday,
                         waktu = sunnahHabit.reminderTime,
@@ -164,6 +169,7 @@ fun SunnahHabitCard(
                         when {
                             sunnahHabit.isCompletedToday -> Modifier.background(InfoBlue, CircleShape)
                             tertinggal -> Modifier.background(MerahTertinggal, CircleShape)
+                            terkunci -> Modifier.border(2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
                             else -> Modifier.border(2.dp, InfoBlue, CircleShape)
                         }
                     )
@@ -176,10 +182,21 @@ fun SunnahHabitCard(
                         role = Role.Checkbox,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { if (tertinggal) peringatkanTertinggal(context) else onToggleComplete() },
+                    ) {
+                        when {
+                            terkunci -> android.widget.Toast.makeText(
+                                context, teksPesanTerkunci(sunnahHabit.name, terbukaPukul!!), android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                            tertinggal -> peringatkanTertinggal(context)
+                            else -> onToggleComplete()
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                IsiLingkaran(
+                if (terkunci) Icon(
+                    androidx.compose.material.icons.Icons.Default.Lock, contentDescription = "Terbuka pukul $terbukaPukul",
+                    tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp)
+                ) else IsiLingkaran(
                     selesai = sunnahHabit.isCompletedToday,
                     tertinggal = tertinggal,
                     ukuran = 18.dp,

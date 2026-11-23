@@ -116,7 +116,9 @@ fun HomeHabitItem(
     dzikirSetelah: com.islami.Aha.ui.home.DzikirSetelahUi? = null,
     onDzikirSetelah: (Boolean) -> Unit = {},
     /** Paket 2: waktu sholat ini udzur (Mode Cuti): terkunci tanpa tombol apa pun. */
-    udzur: Boolean = false
+    udzur: Boolean = false,
+    /** P1: "HH.MM" jendela waktunya terbuka (kartu terkunci); null = tidak ditampilkan. */
+    terbukaPukul: String? = null
 ) {
     val completionStateDescription = if (habit.isCompleted) {
         stringResource(R.string.home_completed_cd)
@@ -149,7 +151,7 @@ fun HomeHabitItem(
                         context, "Udzur (Mode Cuti): ${habit.name.removePrefix("Sholat ")} tidak perlu dicatat",
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
-                    terkunci -> peringatkanBelumMasuk(context, habit)
+                    terkunci -> peringatkanBelumMasuk(context, habit, terbukaPukul)
                     tertinggal -> peringatkanTertinggal(context)
                     else -> onCheckedChange(!habit.isCompleted)
                 }
@@ -205,6 +207,9 @@ fun HomeHabitItem(
                 } else if (udzur) {
                     Spacer(Modifier.width(8.dp))
                     Text("Udzur", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (terkunci && terbukaPukul != null) {
+                    Spacer(Modifier.width(8.dp))
+                    TeksTerbukaPukul(terbukaPukul)
                 } else if (habit.isCompleted) {
                     Spacer(Modifier.width(8.dp))
                     Text(if (jamDicatat != null) "Dicatat $jamDicatat" else "Dicatat", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = hijau.teks())
@@ -315,10 +320,26 @@ internal fun peringatkanTertinggal(context: android.content.Context) {
 }
 
 /** Paket 1: kartu sholat wajib dikunci sampai waktunya masuk. */
-internal fun peringatkanBelumMasuk(context: android.content.Context, habit: Habit) {
+internal fun peringatkanBelumMasuk(context: android.content.Context, habit: Habit, terbukaPukul: String? = null) {
     val nama = habit.name.removePrefix("Sholat ").ifBlank { habit.name }
-    val jam = habit.time.takeIf { it.isNotBlank() }?.let { " (${it.replace(":", ".")})" }.orEmpty()
-    android.widget.Toast.makeText(context, "Waktu $nama belum masuk$jam", android.widget.Toast.LENGTH_SHORT).show()
+    val pesan = if (terbukaPukul != null) teksPesanTerkunci(nama, terbukaPukul) else {
+        val jam = habit.time.takeIf { it.isNotBlank() }?.let { " (${it.replace(":", ".")})" }.orEmpty()
+        "Waktu $nama belum masuk$jam"
+    }
+    android.widget.Toast.makeText(context, pesan, android.widget.Toast.LENGTH_SHORT).show()
+}
+
+/** P1: pesan singkat saat kartu terkunci diketuk. */
+fun teksPesanTerkunci(nama: String, terbukaPukul: String): String = "$nama bisa dicatat mulai pukul $terbukaPukul"
+
+/** P1: "Terbuka pukul HH.MM" di bawah nama kartu yang terkunci. */
+@Composable
+internal fun TeksTerbukaPukul(jam: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Terbuka pukul $jam", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Merah penanda "Tertinggal": lingkaran kartu dan tombol yang sedang aktif. */

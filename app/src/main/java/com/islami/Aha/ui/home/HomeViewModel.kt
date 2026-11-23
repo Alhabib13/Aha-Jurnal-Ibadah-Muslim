@@ -78,6 +78,9 @@ class HomeViewModel @Inject constructor(
     private val defaultHabitCompletion: com.islami.Aha.data.repository.DefaultHabitCompletionRepository
 ) : ViewModel() {
     companion object {
+        private const val KEY_PILIH_KOTA_DITAWARKAN = "pilih_kota_jadwal_ditawarkan"
+        /** Kota pilihan untuk jadwal (hanya tampilan; titiknya disimpan sebagai lokasi jadwal di HP). */
+        private const val KEY_KOTA_JADWAL = "kota_jadwal_pilihan"
         /**
          * Kartu "Lengkapi profil penelitian" tampil bila: setuju ikut penelitian (dengan atau tanpa
          * login), jenis kelamin / usia / kesibukan masih kosong, dan tidak sedang ditunda ("Nanti" =
@@ -406,7 +409,7 @@ class HomeViewModel @Inject constructor(
         } else if (source == PRAYER_TIME_SOURCE_LOKAL) {
             "Jadwal sholat: dihitung di HP (offline)"
         } else {
-            "Jadwal sholat: Default lokal"
+            "Jadwal sholat: perkiraan zona waktu HP"
         }
     }
 
@@ -426,11 +429,15 @@ class HomeViewModel @Inject constructor(
      * tersimpan atau hitungan lokal dari lokasi terakhir. Mengembalikan false bila keduanya tidak ada.
      */
     private suspend fun terapkanJadwalTanpaLokasi(): Boolean {
-        val hasil = jadwalTersimpan.untukTanggal(com.islami.Aha.util.DateUtils.hariIni()) ?: return false
+        // P2.1: tanpa lokasi & kota pilihan = jadwal perkiraan zona HP (lengkap, termasuk terbit), bukan jam bawaan.
+        val hasil = jadwalTersimpan.untukTanggalAtauPerkiraan(com.islami.Aha.util.DateUtils.hariIni())
         terapkanJadwal(hasil.jadwal.keFardhuTimes())
-        if (hasil.sumber == com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.HITUNG_LOKAL) {
-            markPrayerTimeComputedLocally()
+        when (hasil.sumber) {
+            com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.HITUNG_LOKAL -> markPrayerTimeComputedLocally()
+            com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.PERKIRAAN -> markPrayerTimeUsingDefault()
+            com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.TERSIMPAN -> Unit
         }
+        updateCurrentTimeAndPrayerInfo()
         return true
     }
 
@@ -660,7 +667,63 @@ class HomeViewModel @Inject constructor(
         )
         val sholat = detail.mapNotNull { d -> researchLogRepository.jendelaSholat(d, today)?.let { d to it } }.toMap()
         val dzikir = detail.mapNotNull { d -> researchLogRepository.jendelaDzikirSetelah(d, today)?.let { d to it } }.toMap()
-        _uiState.update { it.copy(jendelaSholat = sholat, jendelaDzikirSetelah = dzikir, nowMs = System.currentTimeMillis()) }
+        val now = System.currentTimeMillis()
+        val (kunci, tanggalSunnah) = hitungKunciKartu(_uiState.value, today, now)
+        val perkiraan = runCatching {
+            researchLogRepository.sumberJadwal(java.time.LocalDate.parse(today)) ==
+                com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.PERKIRAAN
+        }.getOrDefault(false)
+        _uiState.update {
+            it.copy(
+                jendelaSholat = sholat, jendelaDzikirSetelah = dzikir, nowMs = now,
+                kunciKartu = kunci, tanggalSunnah = tanggalSunnah, jadwalPerkiraan = perkiraan,
+                tawarkanPilihKota = perkiraan && !sharedPreferences.getBoolean(KEY_PILIH_KOTA_DITAWARKAN, false)
+            )
+        }
+    }
+
+    /**
+     * P1: kartu yang jendela waktunya belum terbuka (kunci -> saat terbuka) dan tanggal pencatatan sunnah
+     * yang bukan hari ini. Aturannya di [com.islami.Aha.data.jadwal.JendelaIbadah]; repository juga menolak.
+     */
+    private fun hitungKunciKartu(s: HomeUiState, today: String, now: Long): Pair<Map<String, Long>, Map<String, String>> {
+        val kunci = mutableMapOf<String, Long>()
+        val tanggalSunnah = mutableMapOf<String, String>()
+        fun catat(k: String, slot: com.islami.Aha.data.research.IbadahSlot?, tanggal: String) {
+            val st = researchLogRepository.kunciWaktu(slot, tanggal, now)
+            if (st is com.islami.Aha.data.jadwal.JendelaIbadah.Status.Terkunci) st.bukaMs?.let { kunci[k] = it }
+        }
+        s.allHabits.forEach { h ->
+            catat("default_${h.id}", com.islami.Aha.data.research.ResearchMapping.fromDefaultHabit(h.name, h.category), today)
+        }
+        s.sunnahHabits.forEach { h ->
+            val slot = com.islami.Aha.data.research.ResearchMapping.fromSunnahHabit(h.name, h.category.name)
+            val tanggal = researchLogRepository.tanggalPencatatan(slot, now)
+            if (tanggal != today) tanggalSunnah[h.id] = tanggal
+            catat("sunnah_${h.id}", slot, tanggal)
+        }
+        s.dzikirHabits.forEach { d ->
+            catat("dzikir_${d.id}", com.islami.Aha.data.research.IbadahSlot(com.islami.Aha.data.research.ResearchSchema.Jenis.DZIKIR, d.slug, null), today)
+        }
+        return kunci to tanggalSunnah
+    }
+
+    /** P2.1: tawaran "Pilih kota untuk jadwal sholat" ditutup (dipilih atau dilewati); tidak ditawarkan lagi. */
+    fun tutupTawaranPilihKota() {
+        sharedPreferences.edit().putBoolean(KEY_PILIH_KOTA_DITAWARKAN, true).apply()
+        _uiState.update { it.copy(tawarkanPilihKota = false) }
+    }
+
+    /** P2.1: kota pilihan untuk jadwal sholat (hanya di HP, tidak dikirim). */
+    fun pilihKotaJadwal(provinsi: String, kabkota: String) {
+        val titik = com.islami.Aha.data.domisili.WilayahIndonesia.muat(context).titik(provinsi, kabkota) ?: return
+        jadwalTersimpan.catatLokasi(titik.lat, titik.lon)
+        sharedPreferences.edit().putString(KEY_KOTA_JADWAL, "$kabkota, $provinsi").apply()
+        tutupTawaranPilihKota()
+        launchSafely("terapkanJadwalKotaPilihan") {
+            terapkanJadwalTanpaLokasi()
+            updateCurrentTimeAndPrayerInfo()
+        }
     }
 
     private fun updateCurrentTimeAndPrayerInfo() {
@@ -777,6 +840,11 @@ class HomeViewModel @Inject constructor(
     }
 
     fun toggleHabitCompletion(habit: Habit) {
+        // P1: kartu yang jendela waktunya belum terbuka (repository juga menolak).
+        if (!habit.isCompleted) _uiState.value.terbukaPukul(habit)?.let { jam ->
+            showSnackbar(com.islami.Aha.ui.home.components.teksPesanTerkunci(habit.name.removePrefix("Sholat "), jam))
+            return
+        }
         val state = _uiState.value
         if (!habit.isCompleted && state.detailSholat(habit) != null) {
             when (state.copy(nowMs = System.currentTimeMillis()).posisiSholat(habit)) {
@@ -1237,6 +1305,11 @@ class HomeViewModel @Inject constructor(
     fun recordDzikir(habitId: String) {
         launchSafely("recordDzikir") {
             val h = dzikirHabitRepository.getAll().firstOrNull { it.id == habitId } ?: return@launchSafely
+            _uiState.value.terbukaPukul("dzikir_$habitId")?.let { jam ->
+                val nama = _uiState.value.dzikirHabits.firstOrNull { it.id == habitId }?.nama ?: "Dzikir"
+                showSnackbar(com.islami.Aha.ui.home.components.teksPesanTerkunci(nama, jam))
+                return@launchSafely
+            }
             researchLogRepository.recordDzikirSession(
                 slug = h.slug,
                 idHabit = h.id,
@@ -1631,8 +1704,13 @@ class HomeViewModel @Inject constructor(
     }
 
     fun toggleSunnahHabitCompletion(id: String) {
-        val habit = sunnahHabitSharedViewModel.getHabitById(id) ?: return
+        val habit = sunnahHabitSharedViewModel.getHabitById(id)?.let { _uiState.value.tampilanSunnah(it) } ?: return
         val willComplete = !habit.isCompletedToday
+        // P1: kartu terkunci tidak diteruskan (repository juga menolaknya).
+        if (willComplete) _uiState.value.terbukaPukul("sunnah_$id")?.let { jam ->
+            showSnackbar(com.islami.Aha.ui.home.components.teksPesanTerkunci(habit.name, jam))
+            return
+        }
         sunnahHabitSharedViewModel.toggleHabitComplete(id)
         if (willComplete) setelahMencentang()
         showSnackbar(

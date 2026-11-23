@@ -118,7 +118,9 @@ fun HomeScreen(
     onNavigateToLogin: () -> Unit = {},
     /** Alur "Ikut penelitian" dan "Lengkapi profil": layar sendiri (lihat Navigation). */
     onIkutPenelitian: () -> Unit = {},
-    onLengkapiProfil: () -> Unit = {}
+    onLengkapiProfil: () -> Unit = {},
+    /** P2.1: "Pilih kota untuk jadwal sholat" (layar sendiri). */
+    onPilihKotaJadwal: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -276,7 +278,9 @@ fun HomeScreen(
             onTautkanAkun = onNavigateToLogin,
             onIkutPenelitian = onIkutPenelitian,
             onTundaIkutPenelitian = viewModel::tundaKartuAjakan,
-            onJadikanHabitPuasa = viewModel::jadikanHabitPuasa
+            onJadikanHabitPuasa = viewModel::jadikanHabitPuasa,
+            onPilihKotaJadwal = onPilihKotaJadwal,
+            onLewatiPilihKota = viewModel::tutupTawaranPilihKota
         )
 
         if (uiState.showKhatamDialog) {
@@ -550,7 +554,9 @@ fun HomeScreenContent(
     onTautkanAkun: () -> Unit = {},
     onIkutPenelitian: () -> Unit = {},
     onTundaIkutPenelitian: () -> Unit = {},
-    onJadikanHabitPuasa: (com.islami.Aha.util.PuasaMendatang.Entri) -> Unit = {}
+    onJadikanHabitPuasa: (com.islami.Aha.util.PuasaMendatang.Entri) -> Unit = {},
+    onPilihKotaJadwal: () -> Unit = {},
+    onLewatiPilihKota: () -> Unit = {}
 ) {
     if (uiState.isLoading) {
         return
@@ -595,6 +601,17 @@ fun HomeScreenContent(
                     genderProfile = uiState.genderProfile,
                     onToggleHaidhMode = onToggleHaidhMode
                 )
+            }
+
+            // P2.1: tanpa lokasi & kota: tawarkan pilih kota sekali; selama jadwal perkiraan, banner kecil.
+            if (uiState.tawarkanPilihKota) {
+                item(key = "pilih_kota_jadwal") {
+                    com.islami.Aha.ui.home.components.TawaranPilihKota(onPilih = onPilihKotaJadwal, onLewati = onLewatiPilihKota)
+                }
+            } else if (uiState.jadwalPerkiraan) {
+                item(key = "jadwal_perkiraan") {
+                    com.islami.Aha.ui.home.components.BannerJadwalPerkiraan(onPilihKota = onPilihKotaJadwal)
+                }
             }
 
             // Permission banners
@@ -696,7 +713,7 @@ fun HomeScreenContent(
                 item {
                     if (uiState.dzikirHabits.isNotEmpty()) {
                         DzikirCard(
-                            habits = uiState.dzikirHabits,
+                            habits = uiState.dzikirHabits.map { it.copy(terbukaPukul = uiState.terbukaPukul("dzikir_${it.id}")) },
                             onRecord = onRecordDzikir,
                             onUndo = onUndoDzikir,
                             onDelete = onDeleteDzikirHabit,
@@ -793,13 +810,16 @@ fun HomeScreenContent(
                         ) ({ cara -> onGantiCaraSholat(habit, cara) }) else null,
                         dzikirSetelah = uiState.dzikirSetelah(habit),
                         udzur = uiState.udzur(habit),
-                        onDzikirSetelah = { catat -> onDzikirSetelahSholat(habit, catat) }
+                        onDzikirSetelah = { catat -> onDzikirSetelahSholat(habit, catat) },
+                        terbukaPukul = uiState.terbukaPukul(habit)
                     )
                 }
                 // User-added sunnah habits (from AddHabitScreen)
-                items(uiState.filteredSunnahHabits, key = { it.id }) { sunnahHabit ->
+                items(uiState.filteredSunnahHabits, key = { it.id }) { asli ->
+                    val sunnahHabit = uiState.tampilanSunnah(asli)
                     SunnahHabitCard(
                         sunnahHabit = sunnahHabit,
+                        terbukaPukul = if (sunnahHabit.isCompletedToday) null else uiState.terbukaPukul("sunnah_${sunnahHabit.id}"),
                         onToggleComplete = { onToggleSunnahCompletion(sunnahHabit.id) },
                         onToggleReminder = { onToggleSunnahReminder(sunnahHabit.id) },
                         onDelete = { onDeleteSunnah(sunnahHabit.id) },
