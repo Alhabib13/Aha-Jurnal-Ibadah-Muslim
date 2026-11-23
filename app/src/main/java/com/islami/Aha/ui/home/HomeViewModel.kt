@@ -1123,8 +1123,11 @@ class HomeViewModel @Inject constructor(
                 .collect { (today, rows) ->
                     val status = rows.mapNotNull { r -> r.namaDetail?.let { it to r.status } }.toMap()
                     val cara = rows.mapNotNull { r -> r.namaDetail?.let { d -> r.caraSholat?.let { d to it } } }.toMap()
+                    val keterangan = rows.mapNotNull { r -> r.namaDetail?.let { d -> r.keteranganWaktu?.let { d to it } } }.toMap()
                     val tengahHari = defaultHabitCompletion.detailTengahHari(today)
-                    _uiState.update { it.copy(statusSholatHariIni = status, caraSholatHariIni = cara, detailTengahHariIni = tengahHari) }
+                    _uiState.update {
+                        it.copy(statusSholatHariIni = status, caraSholatHariIni = cara, keteranganSholatHariIni = keterangan, detailTengahHariIni = tengahHari)
+                    }
                 }
         }
         viewModelScope.launch {

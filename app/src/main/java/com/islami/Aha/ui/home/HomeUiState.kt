@@ -67,7 +67,14 @@ sealed class PertanyaanCuti {
 }
 
 /** Paket 1: tombol "+ Dzikir setelah sholat" di kartu sholat wajib yang sudah dicentang. */
-data class DzikirSetelahUi(val dicatat: Boolean, val bisaDiubah: Boolean)
+/** Keterangan waktu sholat yang membuka tombol dzikir setelah sholat sampai akhir hari. */
+val KETERANGAN_DZIKIR_SUSULAN = setOf(
+    com.islami.Aha.data.research.ResearchSchema.KeteranganWaktu.DICATAT_TERLAMBAT,
+    com.islami.Aha.data.research.ResearchSchema.KeteranganWaktu.QADHA
+)
+
+/** [susulan] = tombol terbuka karena sholatnya dicatat terlambat/qadha (sesudah waktu dzikir berikutnya masuk). */
+data class DzikirSetelahUi(val dicatat: Boolean, val bisaDiubah: Boolean, val susulan: Boolean = false)
 
 internal const val BELUM_ADA = "Belum ada"
 internal const val MODE_CUTI_AKTIF = "Mode Cuti aktif"
@@ -168,6 +175,8 @@ data class HomeUiState(
     val nowMs: Long = System.currentTimeMillis(),
     /** Sholat wajib hari ini: nama_detail -> cara_sholat yang tersimpan. */
     val caraSholatHariIni: Map<String, String> = emptyMap(),
+    /** Sholat wajib hari ini: nama_detail -> keterangan_waktu (tepat_waktu / dicatat_terlambat / qadha). */
+    val keteranganSholatHariIni: Map<String, String> = emptyMap(),
     /** terkait_sholat yang sudah punya catatan dzikir setelah sholat hari ini. */
     val dzikirSetelahHariIni: Set<String> = emptySet(),
     val pertanyaanSholat: PertanyaanSholat? = null,
@@ -242,9 +251,13 @@ data class HomeUiState(
         val detail = detailSholat(habit) ?: return null
         val terkait = com.islami.Aha.data.jadwal.JendelaSholat.terkaitSholat(detail) ?: return null
         val dicatat = terkait in dzikirSetelahHariIni
-        val terbuka = jendelaDzikirSetelah[detail]?.let { nowMs < it.akhirMs } ?: true
+        val dalamWaktu = jendelaDzikirSetelah[detail]?.let { nowMs < it.akhirMs } ?: true
+        // Sholat yang baru sempat dicatat (dicatat_terlambat) atau diqadha: dzikir setelahnya tetap bisa dicatat
+        // sampai akhir hari ibadah itu, ditandai susulan (jam pencatatan sesudah waktu sholat berikutnya).
+        val susulan = !dalamWaktu && keteranganSholatHariIni[detail] in KETERANGAN_DZIKIR_SUSULAN
+        val terbuka = dalamWaktu || susulan
         if (!terbuka && !dicatat) return null
-        return DzikirSetelahUi(dicatat = dicatat, bisaDiubah = terbuka)
+        return DzikirSetelahUi(dicatat = dicatat, bisaDiubah = terbuka, susulan = susulan)
     }
 
     /** Judul bagian sesuai kategori yang dipilih. */

@@ -228,7 +228,7 @@ fun HomeHabitItem(
                 PilihCaraSholat(cara = caraSholat, onPilih = onCaraSholat)
             }
             if (dzikirSetelah != null) {
-                TombolDzikirSetelah(dzikirSetelah.dicatat, dzikirSetelah.bisaDiubah, onDzikirSetelah)
+                TombolDzikirSetelah(dzikirSetelah.dicatat, dzikirSetelah.bisaDiubah, onDzikirSetelah, susulan = dzikirSetelah.susulan)
             }
         }
         IconButton(onClick = onToggleReminder) {

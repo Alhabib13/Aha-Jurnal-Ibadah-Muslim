@@ -1,6 +1,12 @@
 package com.islami.Aha.ui.home.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -106,41 +112,97 @@ internal fun PilihanPenuh(label: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun PilihCaraSholat(cara: String?, onPilih: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+    // Segmen penuh lebar dengan ikon; yang terpilih berlatar hijau lembut + teks hijau.
+    val hijau = Color(0xFF14A87D)
+    val bentuk = RoundedCornerShape(12.dp)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .clip(bentuk)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+            .padding(3.dp)
+    ) {
         LABEL_CARA_SHOLAT.forEach { (kode, label) ->
             val dipilih = kode == cara
-            Text(
-                label,
-                fontSize = 11.sp,
-                fontWeight = if (dipilih) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (dipilih) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            val warna = if (dipilih) hijau.teks() else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (dipilih) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (dipilih) hijau.copy(alpha = 0.16f) else Color.Transparent)
+                    .then(if (dipilih) Modifier.border(1.dp, hijau.copy(alpha = 0.55f), RoundedCornerShape(10.dp)) else Modifier)
                     .selectable(selected = dipilih, role = Role.RadioButton) { if (!dipilih) onPilih(kode) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+                    .padding(vertical = 6.dp, horizontal = 2.dp)
+            ) {
+                Icon(ikonCaraSholat(kode), contentDescription = null, tint = warna, modifier = Modifier.size(16.dp))
+                Text(
+                    label.replace("Jamaah di ", "Jamaah\n"), fontSize = 10.sp, lineHeight = 12.sp,
+                    fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Medium, color = warna,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
         }
     }
 }
 
-/** Tombol kecil "+ Dzikir setelah sholat"; setelah dicatat menjadi pil hijau (ketuk lagi = batal). */
+private fun ikonCaraSholat(kode: String) = when (kode) {
+    ResearchSchema.CaraSholat.BERJAMAAH_RUMAH -> Icons.Rounded.Home
+    ResearchSchema.CaraSholat.BERJAMAAH_MASJID -> Icons.Rounded.Mosque
+    else -> Icons.Rounded.Person
+}
+
+/**
+ * Tombol "Dzikir setelah sholat": berbingkai bila belum, pil hijau bercentang bila sudah (ketuk lagi = batal).
+ * [susulan] = sholatnya dicatat terlambat/qadha, jadi dzikir dicatat sesudah waktu sholat berikutnya masuk.
+ */
 @Composable
-internal fun TombolDzikirSetelah(dicatat: Boolean, bisaDiubah: Boolean, onUbah: (Boolean) -> Unit) {
+internal fun TombolDzikirSetelah(dicatat: Boolean, bisaDiubah: Boolean, onUbah: (Boolean) -> Unit, susulan: Boolean = false) {
     val hijau = Color(0xFF14A87D)
     val warna = if (dicatat) hijau.teks() else MaterialTheme.colorScheme.primary
+    val bentuk = RoundedCornerShape(12.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .padding(top = 2.dp)
-            .height(28.dp)
-            .clip(CircleShape)
-            .then(if (dicatat) Modifier.background(hijau.copy(alpha = 0.14f)) else Modifier)
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .clip(bentuk)
+            .then(
+                if (dicatat) Modifier.background(hijau.copy(alpha = 0.14f))
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), bentuk)
+            )
             .toggleable(value = dicatat, enabled = bisaDiubah, role = Role.Checkbox) { onUbah(it) }
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        Icon(if (dicatat) Icons.Default.Check else Icons.Default.Add, contentDescription = null, tint = warna, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("Dzikir setelah sholat", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warna)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(22.dp).clip(CircleShape).background(if (dicatat) hijau else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+        ) {
+            Icon(
+                if (dicatat) Icons.Default.Check else Icons.Default.Add, contentDescription = null,
+                tint = if (dicatat) Color.White else MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (dicatat) "Dzikir setelah sholat dicatat" else "Dzikir setelah sholat",
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warna
+            )
+            if (!dicatat && bisaDiubah) {
+                Text("Ketuk bila sudah berdzikir", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (susulan) {
+            Text(
+                "susulan", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
     }
 }
