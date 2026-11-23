@@ -628,34 +628,15 @@ private fun ColumnScope.PilihIbadahAwal(onSimpan: (Set<String>) -> Unit, onBelum
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Ibadah yang biasa\nkamu lakukan",fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Ibadah yang biasa\nkamu lakukan", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
         Text(
-            "Centang yang sudah biasa kamu kerjakan. Sholat sunnah, puasa sunnah, dan dzikir yang dicentang langsung masuk daftar ibadahmu, dan bisa diubah kapan saja.",
+            "Pilih yang sudah rutin. Yang dipilih langsung masuk daftar ibadahmu dan bisa diubah kapan saja.",
             fontSize = 15.sp,
             lineHeight = 23.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        KelompokPilihan.entries.forEach { kelompok ->
-            Spacer(Modifier.height(8.dp))
-            Text(kelompok.label, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            OPSI_PILIHAN_AWAL.filter { it.kelompok == kelompok }.forEach { opsi ->
-                val centang = opsi.kode in dipilih
-                fun ubah() { dipilih = if (centang) dipilih - opsi.kode else dipilih + opsi.kode }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (centang) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { ubah() }
-                        .padding(start = 8.dp, end = 16.dp)
-                ) {
-                    Checkbox(checked = centang, onCheckedChange = { ubah() })
-                    Text(opsi.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
+        Spacer(Modifier.height(8.dp))
+        DaftarPilihanIbadah(dipilih) { kode -> dipilih = if (kode in dipilih) dipilih - kode else dipilih + kode }
     }
     Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
         TombolUtama(
