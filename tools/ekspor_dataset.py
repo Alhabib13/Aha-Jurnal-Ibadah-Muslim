@@ -66,6 +66,9 @@ AKUN_DIKECUALIKAN = {
     "K9y5u9KFWzYc51nL2xZjsgvkVn62": "akun anonim dari tes otomatis build debug, 21 Nov 2026 (tanpa profil)",
     "ktOpsvakxZWfHcOMHbu7By43EuH3": "akun anonim uji manual 22-23 Nov",
     "wCG8HvRMM4S7zQHgj0CmDi2EocP2": "akun anonim uji manual 22-23 Nov",
+    "sq9yXFgiQmcFMLdqrH7b60oxn7c2": "akun anonim uji di HP (P3, build debug), 23 Nov 2026",
+    "qMuvOooV8bglXBBa45xJt0HOS4u2": "akun anonim uji Q1.5 setelah deploy aturan (build debug), 23 Nov 2026",
+    "VLbWQYwA0vfV2VSjfsb5zY5Th0n2": "akun anonim uji pop-up Q2 (build debug), 23 Nov 2026",
 }
 
 # Urutan kolom CSV = field `logs` (ResearchSchema.Log). Field tak dikenal ditambahkan di belakang.

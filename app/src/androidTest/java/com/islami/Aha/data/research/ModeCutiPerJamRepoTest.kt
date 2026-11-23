@@ -331,4 +331,19 @@ class ModeCutiPerJamRepoTest {
         assertNull(repo.recordDzikirSession(Detail.DZIKIR_PETANG, "h1", t8, "centang", "petang", nowMs = ms("${t8}T15:01")))
         assertNotNull(repo.recordDzikirSession(Detail.DZIKIR_PETANG, "h1", t8, "centang", "petang", nowMs = ms("${t8}T15:02")))
     }
+    // ---------- Q4.4: tahajud/witir/tarawih 00.00-Subuh = tanggal malam sebelumnya ----------
+    @Test
+    fun q44_sunnahMalamSetelahTengahMalam_tanggalMalamSebelumnya(): Unit = runBlocking {
+        for (d in listOf(Detail.TAHAJUD, Detail.WITIR, Detail.TARAWIH)) {
+            val slot = IbadahSlot(ResearchSchema.Jenis.SHOLAT_SUNNAH, d, null)
+            assertEquals(d, "2026-11-08", repo.tanggalPencatatan(slot, ms("2026-11-09T02:00")))
+            assertEquals(d, "2026-11-09", repo.tanggalPencatatan(slot, ms("2026-11-09T04:03"))) // tepat Subuh
+            assertTrue(d, !repo.kunciWaktu(slot, "2026-11-08", ms("2026-11-09T02:00")).terkunci)
+            // Tercatat dengan tanggal malam itu dan jam sebenarnya.
+            repo.recordDikerjakan(SlotRef(slot, null), "2026-11-08", jamPencatatanMs = ms("2026-11-09T02:00"))
+        }
+        val rows = db.researchLogDao().getAll().filter { it.jenisIbadah == ResearchSchema.Jenis.SHOLAT_SUNNAH }
+        assertEquals(listOf("2026-11-08", "2026-11-08", "2026-11-08"), rows.map { it.tanggal })
+        assertTrue(rows.all { it.jamPencatatan == ms("2026-11-09T02:00") })
+    }
 }

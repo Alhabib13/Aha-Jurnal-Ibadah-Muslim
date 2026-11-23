@@ -240,6 +240,16 @@ class KelengkapanTest(unittest.TestCase):
         self.assertEqual(1.0, b["kelengkapan_dzuhur"])      # 1 / (2 - 1)
         self.assertEqual(0.0, b["kelengkapan_ashar"])        # Tertinggal tidak dihitung dikerjakan
 
+    def test_tahajud_setelah_tengah_malam_ikut_tanggal_malam(self):
+        # Q4.4: tahajud pukul 02.00 tanggal 24 tercatat untuk malam 23 (tanggal = 23); hari_aktif & Log_Ibadah ikut 23.
+        logs = [{"_id": "t", "user_id": "p", "tanggal": "2026-11-23", "jenis_ibadah": "sholat_sunnah", "nama_detail": "tahajud",
+                 "status": "dikerjakan", "offset_waktu": "+07:00", "jam_pencatatan": "2026-11-23T19:00:00.000Z"}]
+        b = e.kelengkapan_sholat(logs)[0]
+        self.assertEqual(1, b["hari_aktif"])
+        baris = e.baris_log_ibadah(dict(logs[0], minggu_ke=1))
+        self.assertEqual("2026-11-23", baris["tanggal"])
+        self.assertTrue(str(baris["jam_pencatatan"]).startswith("2026-11-24 02:00"))
+
     def test_hari_hanya_udzur_otomatis_tidak_aktif(self):
         # 3 hari udzur penuh + 2 hari suci: aktif 2, dan udzur hari tak aktif tidak mengurangi penyebut.
         logs = [sholat("p", f"2026-11-{h}", d, "udzur") for h in (23, 24, 25)
