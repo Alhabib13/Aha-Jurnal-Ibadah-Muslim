@@ -2,7 +2,7 @@
 """
 Ekspor dataset penelitian dari Firestore (HANYA MEMBACA; tidak menulis apa pun ke server).
 
-Responden = pemilik users/{uid} yang berisi disetujui_pada, TIDAK berisi ditarik_pada, dan tidak ada di
+Responden = pemilik users/{uid} yang berisi disetujui_pada, TIDAK berisi ditarik_pada, bukan jenis_build = debug, dan tidak ada di
 AKUN_DIKECUALIKAN (akun uji / peneliti). Responden lain beserta seluruh lognya dibuang.
 
 Keluaran (folder ekspor/, diabaikan git karena berisi data responden), mengikuti
@@ -85,6 +85,7 @@ ALASAN_DIKECUALIKAN = "dikecualikan (akun uji/peneliti)"
 ALASAN_TANPA_USERS = "tidak ada users/{uid}"
 ALASAN_TANPA_SETUJU = "users/{uid} tanpa disetujui_pada"
 ALASAN_DITARIK = "berhenti ikut (ditarik_pada terisi)"
+ALASAN_DEBUG = "profil dari build debug (jenis_build = debug)"
 
 
 # ---------- logika penyaringan (murni, diuji di tools/test_ekspor_dataset.py) ----------
@@ -96,6 +97,9 @@ def alasan_ditolak(uid, profil, dikecualikan=None):
         return ALASAN_DIKECUALIKAN
     if profil is None:
         return ALASAN_TANPA_USERS
+    # Build debug (uji pengembang) memakai Firebase produksi. Profil versi lama tanpa jenis_build lolos.
+    if profil.get("jenis_build") == "debug":
+        return ALASAN_DEBUG
     if profil.get("disetujui_pada") is None:
         return ALASAN_TANPA_SETUJU
     if "ditarik_pada" in profil:
@@ -181,8 +185,9 @@ def kelengkapan_sholat(log_lolos, per_minggu=False):
     """
     Fitur kelengkapan sholat wajib per responden (dan per minggu bila per_minggu), lihat docstring
     modul (A4). hari_aktif = hari dengan >= 1 catatan yang ditekan pengguna (_centang_pengguna); hari yang
-    hanya berisi udzur Mode Cuti tidak aktif, dan udzurnya tidak mengurangi penyebut.
-    Hasil: daftar dict terurut (user_id, minggu_ke) berisi hari_aktif, udzur (semua hari),
+    hanya berisi udzur Mode Cuti tidak aktif; udzurnya tidak mengurangi penyebut dan tidak dihitung
+    (Kamus: sholat_wajib_udzur = udzur pada hari aktif). Hasil: daftar dict terurut (user_id, minggu_ke)
+    berisi hari_aktif, udzur (pada hari aktif),
     dikerjakan, kelengkapan_sholat_wajib, dan per waktu: dikerjakan_<w>, udzur_<w>, kelengkapan_<w>.
     """
     grup = {}
@@ -200,22 +205,20 @@ def kelengkapan_sholat(log_lolos, per_minggu=False):
     for (uid, mg), g in sorted(grup.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
         aktif = len(g["hari"])
         baris = {"user_id": uid, "minggu_ke": mg, "hari_aktif": aktif}
-        total_dik = total_udz = total_udz_aktif = 0
+        total_dik = total_udz_aktif = 0
         for w in WAKTU_KELENGKAPAN:
             dik = sum(1 for (_, ww), st in g["slot"].items() if ww == w and st == "dikerjakan")
-            udz = sum(1 for (_, ww), st in g["slot"].items() if ww == w and st == "udzur")
             # Penyebut hanya hari aktif, jadi udzur yang dikurangkan juga hanya yang jatuh di hari aktif.
             udz_aktif = sum(1 for (tgl, ww), st in g["slot"].items() if ww == w and st == "udzur" and tgl in g["hari"])
             penyebut = aktif - udz_aktif
             baris[f"dikerjakan_{w}"] = dik
-            baris[f"udzur_{w}"] = udz
+            baris[f"udzur_{w}"] = udz_aktif
             baris[f"kelengkapan_{w}"] = round(dik / penyebut, 4) if penyebut > 0 else None
             total_dik += dik
-            total_udz += udz
             total_udz_aktif += udz_aktif
         penyebut = 5 * aktif - total_udz_aktif
         baris["dikerjakan"] = total_dik
-        baris["udzur"] = total_udz
+        baris["udzur"] = total_udz_aktif
         baris["kelengkapan_sholat_wajib"] = round(total_dik / penyebut, 4) if penyebut > 0 else None
         hasil.append(baris)
     return hasil
@@ -628,7 +631,7 @@ KETERANGAN = [
     "Syarat minggu (Dataset_Mingguan.masuk_dataset): pengguna memenuhi syarat dan hari_aktif >= 4.",
     "hari_aktif: hari dengan minimal satu catatan yang ditekan pengguna; hari yang hanya berisi udzur Mode Cuti tidak aktif.",
     "Kelengkapan sholat = dikerjakan / (5 x hari_aktif - udzur pada hari aktif); hari tanpa catatan tidak dihitung. "
-    "Dzuhur termasuk Jumat. sholat_wajib_udzur tetap menghitung udzur di semua hari.",
+    "Dzuhur termasuk Jumat. sholat_wajib_udzur = sholat wajib udzur pada hari aktif.",
     "rata_selisih hanya dari catatan keterangan_waktu = tepat_waktu.",
     "proporsi_berjamaah & proporsi_masjid: pembaginya sholat wajib dikerjakan yang cara_sholat-nya terisi.",
     "jumlah_checklist: catatan yang ditekan pengguna; udzur Mode Cuti dan baris hasil aturan fiqih tidak dihitung.",
@@ -833,7 +836,7 @@ def tulis_ringkasan(path, waktu, total_log, log_lolos, lolos, ditolak, log_ditol
         f"  di antaranya tanpa log : {sum(1 for u in lolos if u not in log_per_uid)}",
         f"Responden ditolak        : {len(ditolak)}",
     ]
-    for alasan in [ALASAN_DIKECUALIKAN, ALASAN_TANPA_USERS, ALASAN_TANPA_SETUJU, ALASAN_DITARIK]:
+    for alasan in [ALASAN_DIKECUALIKAN, ALASAN_TANPA_USERS, ALASAN_TANPA_SETUJU, ALASAN_DITARIK, ALASAN_DEBUG]:
         uids = sorted(per_alasan.get(alasan, []))
         baris.append(f"  - {alasan}: {len(uids)} responden, {log_ditolak.get(alasan, 0)} log")
         for u in uids:

@@ -307,6 +307,13 @@ describe("users/{uid}: hanya untuk peserta penelitian + manufaktur", () => {
     await assertFails(setDoc(ref(), { ...profil(), manufaktur: 7 }));
   });
 
+  test("jenis_build: debug / rilis, opsional", async () => {
+    await assertSucceeds(setDoc(ref(), { ...profil(), jenis_build: "debug" }));
+    await assertSucceeds(setDoc(ref(), { jenis_build: "rilis" }, { merge: true }));
+    await assertFails(setDoc(ref(), { jenis_build: "release" }, { merge: true }));
+    await assertFails(setDoc(ref(), { jenis_build: true }, { merge: true }));
+  });
+
   test("profil tidak bisa dicabut lewat update (hanya hapus dokumen)", async () => {
     await seed(`users/${ALICE}`, { ...profil({ tanggal_mulai: LAMA }), manufaktur: "Xiaomi" });
     await assertFails(setDoc(ref(), { manufaktur: "Xiaomi" }));

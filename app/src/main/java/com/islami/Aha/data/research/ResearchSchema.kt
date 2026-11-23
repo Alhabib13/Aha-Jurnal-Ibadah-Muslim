@@ -79,6 +79,16 @@ object ResearchSchema {
          * atau pengguna lama), [] = menjawab "belum ada yang rutin". Fakta awal, BUKAN label.
          */
         const val PILIHAN_AWAL = "pilihan_awal"
+        /**
+         * [BUILD_DEBUG] / [BUILD_RILIS] dari BuildConfig.DEBUG. Build debug memakai Firebase produksi saat
+         * diuji; skrip ekspor membuang profil debug. Opsional (versi lama tidak mengirimnya).
+         */
+        const val JENIS_BUILD = "jenis_build"
+        const val BUILD_DEBUG = "debug"
+        const val BUILD_RILIS = "rilis"
+        val JENIS_BUILD_VALUES = listOf(BUILD_DEBUG, BUILD_RILIS)
+        fun jenisBuild(debug: Boolean): String = if (debug) BUILD_DEBUG else BUILD_RILIS
+
         /** Build.MANUFACTURER; untuk mengukur keandalan notifikasi per merek HP. Opsional. */
         const val MANUFAKTUR = "manufaktur"
         /**

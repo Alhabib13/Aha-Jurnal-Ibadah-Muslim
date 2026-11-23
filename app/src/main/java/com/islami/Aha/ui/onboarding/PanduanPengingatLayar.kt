@@ -71,6 +71,7 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
     var autostartDibuka by rememberSaveable { mutableStateOf(prefs.getBoolean(PanduanPengingat.KEY_AUTOSTART_DIBUKA, false)) }
     var bateraiDibuka by rememberSaveable { mutableStateOf(prefs.getBoolean(PanduanPengingat.KEY_BATERAI_DIBUKA, false)) }
     val langkah = remember { PanduanPengingat.langkah(context) }
+    val pengelolaPabrikAda = remember { PanduanPengingat.pengelolaPabrikAda(context) }
     // Langkah yang layar sistemnya baru diminta; ditandai "dibuka" begitu layar itu tampil (ON_PAUSE).
     var menungguTampil by remember { mutableStateOf<Langkah?>(null) }
     var statusAutostart by remember { mutableStateOf(PanduanPengingat.statusAutostart(context)) }
@@ -157,7 +158,7 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
         LangkahPanduan(
             judul = (if (adaAutostart) "2. " else "") + "Bebaskan dari penghemat baterai",
             ikon = Icons.Rounded.BatteryChargingFull,
-            keterangan = PanduanPengingat.petunjukBaterai(),
+            keterangan = PanduanPengingat.petunjukBaterai(pengelolaPabrikAda = pengelolaPabrikAda),
             selesai = bateraiBeres,
             status = PanduanPengingat.keteranganStatus(statusBaterai, bateraiDibuka)
         ) {

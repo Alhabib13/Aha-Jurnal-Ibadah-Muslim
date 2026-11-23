@@ -167,9 +167,10 @@ service cloud.firestore {
   //   ditarik_pada: waktu server saat pemiliknya berhenti ikut penelitian (lihat ditarikSah).
   //   jumlah_dibatalkan: berapa kali centang sholat wajib dibatalkan di HP (A2, indikator kualitas
   //     data; opsional, versi lama tidak mengirimnya).
+  //   jenis_build: debug / rilis (BuildConfig). Profil debug dibuang skrip ekspor. Opsional.
   function validDokumenUser(data) {
     return data.keys().hasOnly(profilFields().concat(["manufaktur", "kode_responden", "disetujui_pada", "ditarik_pada",
-                                                      "jumlah_dibatalkan"]).concat(profilFieldsPaket3()))
+                                                      "jumlah_dibatalkan", "jenis_build"]).concat(profilFieldsPaket3()))
         && validProfilPenelitian(data)
         && validProfilPaket3(data)
         && (!("manufaktur" in data)
@@ -177,7 +178,8 @@ service cloud.firestore {
         && (!("kode_responden" in data)
             || (data.kode_responden is string && data.kode_responden.matches("^[A-Za-z0-9-]{4,20}$")))
         && (!("jumlah_dibatalkan" in data)
-            || (data.jumlah_dibatalkan is int && data.jumlah_dibatalkan >= 0 && data.jumlah_dibatalkan <= 100000));
+            || (data.jumlah_dibatalkan is int && data.jumlah_dibatalkan >= 0 && data.jumlah_dibatalkan <= 100000))
+        && (!("jenis_build" in data) || data.jenis_build in ["debug", "rilis"]);
   }
 
   // Persetujuan penelitian = syarat dokumen users/{uid}: wajib ada sejak dibuat dan tidak

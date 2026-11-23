@@ -18,8 +18,10 @@ object AutoStartHelper {
     /** Satu layar Autostart pabrikan. Paketnya harus terdaftar di `<queries>` AndroidManifest. */
     data class Kandidat(val paket: String, val kelas: String)
 
+    const val PAKET_SECURITY_CENTER_MIUI = "com.miui.securitycenter"
+
     private val XIAOMI = listOf(
-        Kandidat("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        Kandidat(PAKET_SECURITY_CENTER_MIUI, "com.miui.permcenter.autostart.AutoStartManagementActivity")
     )
     /** ColorOS / realme UI / OxygenOS. Versi baru menaruhnya di Info aplikasi › Penggunaan baterai. */
     private val OPLUS = listOf(
@@ -59,6 +61,10 @@ object AutoStartHelper {
 
     private fun ada(context: Context, k: Kandidat): Boolean =
         runCatching { context.packageManager.getActivityInfo(ComponentName(k.paket, k.kelas), 0) }.isSuccess
+
+    /** Paket terpasang (paketnya harus terdaftar di `<queries>`). */
+    fun paketAda(context: Context, paket: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(paket, 0) }.isSuccess
 
     /** true bila HP ini punya salah satu layar Autostart mereknya (mis. false di ROM kustom). */
     fun layarAutostartAda(context: Context): Boolean = kandidatHpIni().any { ada(context, it) }

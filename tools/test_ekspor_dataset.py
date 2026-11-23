@@ -26,15 +26,17 @@ class SaringTest(unittest.TestCase):
             "ditarik": dict(SETUJU, ditarik_pada="2026-11-05T00:00:00Z"),
             "uji": dict(SETUJU),
             "okTanpaLog": dict(SETUJU),
+            "debug": dict(SETUJU, jenis_build="debug"),
+            "rilis": dict(SETUJU, jenis_build="rilis"),
         }
         self.logs = [log("ok"), log("ok", "2026-11-03"), log("tanpaSetuju"), log("setujuNull"),
-                     log("ditarik"), log("ditarik", "2026-11-04"), log("uji"), log("yatim"),
+                     log("ditarik"), log("ditarik", "2026-11-04"), log("uji"), log("yatim"), log("debug"),
                      {"_id": "rusak", "tanggal": "2026-11-02"}]
         self.hasil = e.saring(self.logs, self.users, dikecualikan={"uji": "akun uji"})
 
     def test_hanya_yang_setuju_dan_tidak_ditarik_yang_lolos(self):
         log_lolos, lolos, *_ = self.hasil
-        self.assertEqual({"ok", "okTanpaLog"}, lolos)
+        self.assertEqual({"ok", "okTanpaLog", "rilis"}, lolos)
         self.assertEqual(2, len(log_lolos))
         self.assertTrue(all(l["user_id"] == "ok" for l in log_lolos))
 
@@ -46,10 +48,17 @@ class SaringTest(unittest.TestCase):
             "ditarik": e.ALASAN_DITARIK,
             "uji": e.ALASAN_DIKECUALIKAN,
             "yatim": e.ALASAN_TANPA_USERS,
+            "debug": e.ALASAN_DEBUG,
         }, ditolak)
+        self.assertEqual(1, log_ditolak[e.ALASAN_DEBUG])
         self.assertEqual(2, log_ditolak[e.ALASAN_DITARIK])
         self.assertEqual(2, log_ditolak[e.ALASAN_TANPA_SETUJU])
         self.assertEqual(1, tanpa_uid)
+
+    def test_profil_debug_dibuang_walau_setuju(self):
+        self.assertEqual(e.ALASAN_DEBUG, e.alasan_ditolak("x", dict(SETUJU, jenis_build="debug")))
+        self.assertIsNone(e.alasan_ditolak("x", dict(SETUJU, jenis_build="rilis")))
+        self.assertIsNone(e.alasan_ditolak("x", dict(SETUJU)))  # versi lama tanpa jenis_build
 
     def test_pengecualian_menang_atas_persetujuan(self):
         self.assertEqual(e.ALASAN_DIKECUALIKAN, e.alasan_ditolak("uji", dict(SETUJU), {"uji": "x"}))
@@ -76,8 +85,9 @@ class SaringTest(unittest.TestCase):
                               log_ditolak, tanpa_uid, self.users, {"uji": "akun uji"})
             with open(os.path.join(d, "r.txt"), encoding="utf-8") as f:
                 teks = f.read()
-            self.assertIn("Responden lolos          : 2", teks)
-            self.assertIn("Responden ditolak        : 5", teks)
+            self.assertIn("Responden lolos          : 3", teks)
+            self.assertIn("Responden ditolak        : 6", teks)
+            self.assertIn(e.ALASAN_DEBUG + ": 1 responden, 1 log", teks)
             self.assertNotIn("kode", teks)
 
 
@@ -217,7 +227,7 @@ class KelengkapanTest(unittest.TestCase):
         logs += [sholat("p", f"2026-11-{h}", d) for h in (26, 27) for d in ["subuh", "dzuhur", "ashar", "maghrib"]]
         b = e.kelengkapan_sholat(logs)[0]
         self.assertEqual(2, b["hari_aktif"])
-        self.assertEqual(15, b["udzur"])
+        self.assertEqual(0, b["udzur"])  # Kamus: udzur pada hari aktif saja
         self.assertEqual(round(8 / 10, 4), b["kelengkapan_sholat_wajib"])
         self.assertEqual(1.0, b["kelengkapan_subuh"])
         self.assertEqual(0.0, b["kelengkapan_isya"])
@@ -233,7 +243,7 @@ class KelengkapanTest(unittest.TestCase):
         logs = e.saring_minggu([sholat("p", f"2026-11-{h}", d, "udzur") for h in range(23, 30)
                                 for d in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]], mulai, 4)
         m = e.fitur_mingguan(logs, {"p": {"memenuhi_syarat": "ya"}}, mulai)[0]
-        self.assertEqual((0, 35, None, "tidak"), (m["hari_aktif"], m["sholat_wajib_udzur"],
+        self.assertEqual((0, 0, None, "tidak"), (m["hari_aktif"], m["sholat_wajib_udzur"],
                                                   m["kelengkapan_sholat_wajib"], m["masuk_dataset"]))
 
     def test_inferensi_hanya_di_hari_aktif(self):

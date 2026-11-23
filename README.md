@@ -30,6 +30,8 @@ proyek). Selama belum aktif, aplikasi tetap berjalan sebagai tamu tanpa error.
    Profil/Pengaturan tetap mode tamu.
 6. `users/{uid}` wajib berisi `disetujui_pada` (waktu server) sejak dibuat: persetujuan
    penelitian tercatat di dataset dan ditolak server bila tidak ada.
+7. Profil penelitian membawa `jenis_build` (`debug` / `rilis`, dari `BuildConfig.DEBUG`). Build debug
+   memakai Firebase produksi saat diuji; skrip ekspor membuang profil `debug`.
 
 Masih harus dikerjakan sebelum rilis: perbarui kebijakan privasi (dua salinan) dan Data Safety
 (data kini terkirim tanpa login, dengan ID acak).

@@ -1121,6 +1121,7 @@ class ResearchLogRepository @Inject constructor(
             put(ResearchSchema.Profil.IZIN_LOKASI, com.islami.Aha.util.LocationHelper.hasLocationPermission(context))
             put(ResearchSchema.Profil.IZIN_NOTIFIKASI, izinNotifikasi())
             statusLogin()?.let { put(ResearchSchema.Profil.STATUS_LOGIN, it) }
+            put(ResearchSchema.Profil.JENIS_BUILD, ResearchSchema.Profil.jenisBuild(com.islami.Aha.BuildConfig.DEBUG))
         }
     }
 

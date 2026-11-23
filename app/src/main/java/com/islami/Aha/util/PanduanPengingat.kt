@@ -71,19 +71,33 @@ object PanduanPengingat {
     fun perluDitampilkan(context: Context, prefs: SharedPreferences): Boolean =
         !sudahDitampilkan(prefs) && !semuaTerbacaAktif(langkah(context).map { status(context, it) })
 
-    /** Letak pengaturan baterai per aplikasi, sesuai keluarga merek. */
-    fun petunjukBaterai(manufaktur: String? = Build.MANUFACTURER, merek: String? = Build.BRAND): String {
+    /**
+     * Letak pengaturan baterai per aplikasi, sesuai keluarga merek. [pengelolaPabrikAda] = false (mis. Xiaomi
+     * dengan ROM kustom tanpa Security Center): menu khas MIUI tidak ada, jadi pakai teks umum Android.
+     */
+    fun petunjukBaterai(
+        manufaktur: String? = Build.MANUFACTURER,
+        merek: String? = Build.BRAND,
+        pengelolaPabrikAda: Boolean = true
+    ): String {
         val m = listOfNotNull(manufaktur, merek).joinToString(" ").lowercase()
         return when {
+            !pengelolaPabrikAda -> TEKS_BATERAI_UMUM
             listOf("xiaomi", "redmi", "poco").any { it in m } -> "Pilih Penghemat baterai › Tanpa pembatasan."
             listOf("oppo", "realme", "oneplus").any { it in m } ->
                 "Pilih Penggunaan baterai › izinkan aktivitas latar belakang dan mulai otomatis."
             listOf("vivo", "iqoo").any { it in m } -> "Pilih Baterai › izinkan penggunaan daya tinggi di latar belakang."
             listOf("huawei", "honor").any { it in m } -> "Pilih Peluncuran aplikasi › atur manual, nyalakan semua."
             "samsung" in m -> "Pilih Baterai › Tidak dibatasi."
-            else -> "Pilih Baterai › Tanpa pembatasan."
+            else -> TEKS_BATERAI_UMUM
         }
     }
+
+    const val TEKS_BATERAI_UMUM = "Pilih Baterai › Tanpa pembatasan."
+
+    /** Xiaomi/Redmi/POCO: Security Center (pengelola baterai MIUI/HyperOS) terpasang. Merek lain: true. */
+    fun pengelolaPabrikAda(context: Context): Boolean =
+        !keluargaXiaomi(Build.MANUFACTURER, Build.BRAND) || AutoStartHelper.paketAda(context, AutoStartHelper.PAKET_SECURITY_CENTER_MIUI)
 
     /** Halaman Info aplikasi Aha (memuat pengaturan baterai per aplikasi di semua merek). */
     fun bukaPengaturanBaterai(context: Context): Boolean = runCatching {

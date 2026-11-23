@@ -65,6 +65,9 @@ class PanduanPengingatTest {
         assertTrue(PanduanPengingat.petunjukBaterai("HUAWEI", "HUAWEI").contains("Peluncuran aplikasi"))
         assertTrue(PanduanPengingat.petunjukBaterai("OnePlus", "OnePlus").contains("mulai otomatis"))
         assertTrue(PanduanPengingat.petunjukBaterai("samsung", "samsung").contains("Tidak dibatasi"))
+        // ROM kustom di HP Xiaomi (tanpa Security Center): teks umum, bukan menu MIUI.
+        assertEquals(PanduanPengingat.TEKS_BATERAI_UMUM, PanduanPengingat.petunjukBaterai("Xiaomi", "Xiaomi", pengelolaPabrikAda = false))
+        assertFalse(PanduanPengingat.petunjukBaterai("Xiaomi", "Xiaomi", pengelolaPabrikAda = false).contains("Penghemat"))
     }
 
     @Test

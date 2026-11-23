@@ -19,10 +19,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.islami.Aha.ui.components.IsiDenganTombol
 import com.islami.Aha.R
 import com.islami.Aha.ui.settings.LegalDocumentActivity
 import com.islami.Aha.util.AgeRange
@@ -140,8 +141,8 @@ fun OnboardingScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            // safeDrawing = bilah status + navigasi + keyboard (kotak umur) + potongan layar.
+            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
     ) {
         when (halaman) {
             HAL_SELAMAT_DATANG -> SelamatDatang(onMulai = { lanjut() }, onMasuk = onNavigateToLogin)
@@ -549,13 +550,8 @@ internal fun ColumnScope.PilihUsia(
     val umur = com.islami.Aha.data.research.ResearchSchema.Profil.parseUmur(teksUmur)
     var izinWali by rememberSaveable { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf(statusAwal) }
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    // Kotak umur memunculkan keyboard: di layar kecil tombol "Lanjut" ikut digulir (IsiDenganTombol).
+    IsiDenganTombol(isi = {
         Text(if (tanyaStatus) "Umur dan kesibukanmu" else "Berapa umurmu?", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
         Text(
             "Cukup umur dalam tahun. Kami tidak meminta tanggal lahir.",
@@ -605,8 +601,7 @@ internal fun ColumnScope.PilihUsia(
                 BarisPilihan(s.label, status == s) { status = s }
             }
         }
-    }
-    Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+    }, tombol = {
         TombolUtama(
             labelLanjut,
             onClick = {
@@ -615,7 +610,7 @@ internal fun ColumnScope.PilihUsia(
             },
             enabled = umur != null && (status != null || !tanyaStatus)
         )
-    }
+    })
 }
 
 @Composable
