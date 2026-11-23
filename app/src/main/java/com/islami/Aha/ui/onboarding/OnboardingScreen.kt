@@ -175,7 +175,7 @@ fun OnboardingScreen(
                         "Bila kamu ikut penelitian, yang dicatat hanya nama kabupaten/kota, provinsi, dan negaramu.",
                     petunjuk = "Setelah ini Android akan menanyakan izin. Pilih “Saat aplikasi digunakan”.",
                     tombol = "Izinkan lokasi",
-                    tombolNanti = "Nanti saja, pakai jadwal default",
+                    tombolNanti = "Nanti saja, pakai jadwal perkiraan",
                     onIzinkan = {
                         izinLokasi.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                     },

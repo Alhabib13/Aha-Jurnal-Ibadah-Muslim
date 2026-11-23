@@ -29,6 +29,8 @@ class DefaultHabitCompletionTest {
     private lateinit var repo: DefaultHabitCompletionRepository
     private val hariIni = DateUtils.getTodayKey()
     private val kemarin = LocalDate.now().minusDays(1).toString()
+    /** P1: Isya hari ini baru terbuka setelah adzan; centang uji dilakukan pukul 23.30. */
+    private val malam = LocalDate.now().atTime(23, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     private var isyaId = 0
     private lateinit var research: ResearchLogRepository
     private lateinit var prefsUji: android.content.SharedPreferences
@@ -86,7 +88,7 @@ class DefaultHabitCompletionTest {
 
     @Test
     fun sudahHariIni_tetapSepertiSebelumnya() = runBlocking {
-        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.DARI_NOTIFIKASI)
+        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.DARI_NOTIFIKASI, nowMs = malam)
         assertTrue(repo.isCompletedToday(isyaId))
         assertTrue(db.habitDao().getHabitById(isyaId)!!.isCompleted)
         assertEquals(hariIni, db.researchLogDao().getAll().single().tanggal)
@@ -96,19 +98,19 @@ class DefaultHabitCompletionTest {
     fun centangSetelahBadanNotifikasiDiketuk_sumberDariNotifikasiDibuka() = runBlocking {
         val key = DefaultHabitCompletionRepository.habitKey(isyaId)
         com.islami.Aha.util.NotifikasiSesi.tandai(key, hariIni)
-        repo.setCompleted(isyaId, true, com.islami.Aha.util.NotifikasiSesi.sumberUntuk(key, hariIni))
+        repo.setCompleted(isyaId, true, com.islami.Aha.util.NotifikasiSesi.sumberUntuk(key, hariIni), nowMs = malam)
         assertEquals(ResearchSchema.Sumber.DARI_NOTIFIKASI_DIBUKA, db.researchLogDao().getAll().single().sumberPencatatan)
     }
 
     @Test
     fun centangDariAplikasi_sumberBukaAplikasi() = runBlocking {
-        repo.setCompleted(isyaId, true)
+        repo.setCompleted(isyaId, true, nowMs = malam)
         assertEquals(ResearchSchema.Sumber.BUKA_APLIKASI, db.researchLogDao().getAll().single().sumberPencatatan)
     }
 
     @Test
     fun batalkanKemarin_menghapusCatatanKemarinSaja() = runBlocking {
-        repo.setCompleted(isyaId, true, dateKey = hariIni)
+        repo.setCompleted(isyaId, true, dateKey = hariIni, nowMs = malam)
         repo.setCompleted(isyaId, true, dateKey = kemarin)
         repo.setCompleted(isyaId, false, dateKey = kemarin)
         assertFalse(repo.isCompletedOn(isyaId, kemarin))
@@ -136,7 +138,7 @@ class DefaultHabitCompletionTest {
     @Test
     fun tanpaJadwalSamaSekali_selisihNullDenganPenanda_adaLokasi_selisihTerhitung() = runBlocking {
         val hariIni = LocalDate.now().toString()
-        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.BUKA_APLIKASI, dateKey = hariIni)
+        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.BUKA_APLIKASI, dateKey = hariIni, nowMs = malam)
         val tanpa = db.researchLogDao().getAll().single()
         assertNull(tanpa.selisihMenitDariAdzan)
         assertEquals(true, tanpa.jadwalTidakTersedia)
@@ -144,7 +146,7 @@ class DefaultHabitCompletionTest {
 
         // Lokasi terakhir ada (tanpa jadwal tersimpan, mis. offline): dihitung di HP.
         com.islami.Aha.data.jadwal.JadwalSholatTersimpan(prefsUji).catatLokasi(-6.2088, 106.8456)
-        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.BUKA_APLIKASI, dateKey = hariIni)
+        repo.setCompleted(isyaId, true, ResearchSchema.Sumber.BUKA_APLIKASI, dateKey = hariIni, nowMs = malam)
         val ada = db.researchLogDao().getAll().single()
         assertNotNull(ada.selisihMenitDariAdzan)
         assertNull(ada.jadwalTidakTersedia)
@@ -153,7 +155,7 @@ class DefaultHabitCompletionTest {
     @Test
     fun tanggalMasaDepan_ditolak() = runBlocking {
         val besok = LocalDate.now().plusDays(1).toString()
-        assertNull(repo.setCompleted(isyaId, true, dateKey = besok))
+        assertNull(repo.setCompleted(isyaId, true, dateKey = besok, nowMs = malam))
         assertTrue(db.researchLogDao().getAll().isEmpty())
     }
 

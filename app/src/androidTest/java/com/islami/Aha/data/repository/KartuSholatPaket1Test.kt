@@ -21,6 +21,7 @@ import com.islami.Aha.data.research.TilawahStateRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -126,9 +127,19 @@ class KartuSholatPaket1Test {
     }
 
     @Test
-    fun tanpaJadwal_keteranganKosongWalauDijawab() = runBlocking {
-        repo.setCompleted(isyaId, true, dateKey = kemarin.toString(), jawabanTerlambat = KeteranganWaktu.QADHA)
+    fun tanpaLokasi_dalamWaktuMenurutPerkiraan_tepatWaktuTidakDiisi() = runBlocking {
+        val hariIni = java.time.LocalDate.now()
+        val malam = hariIni.atTime(23, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertNotNull(repo.setCompleted(isyaId, true, dateKey = hariIni.toString(), nowMs = malam))
         assertNull(baris().keteranganWaktu)
+    }
+
+    @Test
+    fun tanpaLokasi_jadwalPerkiraan_jawabanPenggunaDisimpan() = runBlocking {
+        // P2.1: tanpa lokasi ada jadwal perkiraan zona HP, jadi pertanyaan "Kapan kamu sholat?" ditanyakan dan
+        // jawaban pengguna disimpan. Yang tidak diisi hanya tepat_waktu (tidak bisa dipastikan dari perkiraan).
+        repo.setCompleted(isyaId, true, dateKey = kemarin.toString(), jawabanTerlambat = KeteranganWaktu.QADHA)
+        assertEquals(KeteranganWaktu.QADHA, baris().keteranganWaktu)
         assertEquals(1, db.researchLogDao().getAll().size)
     }
 

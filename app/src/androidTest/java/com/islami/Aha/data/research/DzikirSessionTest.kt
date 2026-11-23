@@ -20,7 +20,8 @@ class DzikirSessionTest {
     private lateinit var db: AppDatabase
     private lateinit var repo: ResearchLogRepository
     private val tanggal = "2026-10-12"
-    private val t0 = 1_791_600_000_000L
+    // Pukul 08.00 pada [tanggal] (P1: catatan untuk tanggal yang belum tiba ditolak, jadi jam uji harus di hari itu).
+    private val t0 = java.time.LocalDateTime.parse("2026-10-12T08:00").atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     @Before
     fun setUp() {

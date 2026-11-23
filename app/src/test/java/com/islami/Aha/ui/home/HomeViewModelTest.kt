@@ -184,14 +184,21 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `filtered sunnah habits returns puasa sunnah on puasa tab 1`() {
+    fun `filtered sunnah habits returns puasa sunnah on puasa tab 0 (Sunnah tampil pertama)`() {
         val state = HomeUiState(
             selectedMainCategory = "Puasa",
-            selectedSubTabIndex = 1,
+            selectedSubTabIndex = 0,
             sunnahHabits = sampleSunnahHabits
         )
         assertEquals(1, state.filteredSunnahHabits.size)
         assertEquals("Senin Kamis", state.filteredSunnahHabits.first().name)
+    }
+
+    @Test
+    fun `tab Wajib (Ramadan) di Puasa tidak menampilkan puasa sunnah`() {
+        val state = HomeUiState(selectedMainCategory = "Puasa", selectedSubTabIndex = 1, sunnahHabits = sampleSunnahHabits)
+        assertEquals("Puasa Wajib", state.subTabCategories[1])
+        assertTrue(state.filteredSunnahHabits.isEmpty())
     }
 
     @Test

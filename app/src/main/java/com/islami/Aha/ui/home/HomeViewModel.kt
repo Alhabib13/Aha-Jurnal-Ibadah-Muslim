@@ -450,6 +450,10 @@ class HomeViewModel @Inject constructor(
             val count = habitDao.getHabitCount()
             if (count == 0) {
                 habitDao.insertAll(resolveDefaultHabits())
+                // Pertama dibuka: jam bawaan seed baru masuk SETELAH jadwal diterapkan (seed menunggu Firestore),
+                // sehingga sebagian kartu memakai jam bawaan. Terapkan ulang jadwal tanggal ini (P3, 23 Nov 2026).
+                if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context)) terapkanJadwalTanpaLokasi()
+                else refreshLocation(force = true)
             }
             ensureFardhuTimesFallback()
             sharedPreferences.edit().putBoolean("hasSeeded", true).apply()
@@ -1129,6 +1133,10 @@ class HomeViewModel @Inject constructor(
             researchLogRepository.simpanDomisiliManual(d.provinsi.orEmpty(), d.kabkota.orEmpty())
         } else {
             researchLogRepository.simpanDomisiliGps(d)
+        }
+        // Titik pusat kab/kota (tanpa lokasi HP) langsung dipakai untuk jadwal & kunci kartu, tanpa menunggu buka ulang.
+        if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context)) launchSafely("jadwalDomisiliManual") {
+            terapkanJadwalTanpaLokasi()
         }
     }
 

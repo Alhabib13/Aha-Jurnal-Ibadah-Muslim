@@ -455,11 +455,11 @@ data class HomeUiState(
     val filteredSunnahHabits: List<SunnahHabit>
         get() {
             if (isComingSoon) return emptyList()
-            return when {
-                selectedMainCategory == "Sholat" && selectedSubTabIndex == 1 ->
-                    if (isHaidhMode) emptyList() else sunnahHabits.filter { it.category == SunnahCategoryType.SHOLAT }
-                selectedMainCategory == "Puasa" && selectedSubTabIndex == 1 ->
-                    if (isHaidhMode) emptyList() else sunnahHabits.filter { it.category == SunnahCategoryType.PUASA }
+            // Menurut nama sub-tab, bukan indeks: di Puasa urutannya Sunnah (0) lalu Wajib (1), sedangkan di Sholat
+            // Sunnah ada di indeks 1. Dulu dua-duanya memakai indeks 1, sehingga puasa sunnah tidak pernah tampil.
+            return when (subTabCategories.getOrNull(selectedSubTabIndex)) {
+                "Sholat Sunnah" -> if (isHaidhMode) emptyList() else sunnahHabits.filter { it.category == SunnahCategoryType.SHOLAT }
+                "Puasa Sunnah" -> if (isHaidhMode) emptyList() else sunnahHabits.filter { it.category == SunnahCategoryType.PUASA }
                 else -> emptyList()
             }
         }
