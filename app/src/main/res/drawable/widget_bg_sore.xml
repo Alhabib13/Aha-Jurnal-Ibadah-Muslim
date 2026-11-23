@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Latar widget fase sore: gradasi hijau aplikasi yang diwarnai langit (lihat util/FaseLangit). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#0D7C5F"
+        android:centerColor="#5E8F4A"
+        android:endColor="#D9933A"
+        android:type="linear" />
+    <corners android:radius="24dp" />
+</shape>

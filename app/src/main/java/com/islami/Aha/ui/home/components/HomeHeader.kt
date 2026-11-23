@@ -69,6 +69,8 @@ fun HomeHeader(
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
             .background(Brush.linearGradient(listOf(HijauGelap, HijauTengah, HijauTerang)))
     ) {
+        // Hiasan langit sesuai fase waktu sholat (di belakang isi kepala).
+        LapisanLangit(jadwal = jadwal, modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
                 .statusBarsPadding()

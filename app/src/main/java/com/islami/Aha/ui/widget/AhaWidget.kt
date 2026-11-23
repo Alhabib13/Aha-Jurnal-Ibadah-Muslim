@@ -71,7 +71,12 @@ data class DataWidget(
     val besok: Boolean,
     val selesai: Int,
     /** Mode Cuti: sholat tidak dihitung, jadi widget tidak menampilkan hitungan. */
-    val modeCuti: Boolean = false
+    val modeCuti: Boolean = false,
+    /** Fase langit (latar & matahari/bulan) mengikuti jadwal sholat; null = jadwal tidak lengkap (latar hijau). */
+    val fase: com.islami.Aha.util.FaseLangit.Fase? = null,
+    val siang: Boolean = true,
+    /** Jam fase berikutnya mulai (termasuk Terbit), untuk menjadwalkan pembaruan. */
+    val pergantianFase: LocalTime? = null
 )
 
 @EntryPoint
@@ -109,6 +114,11 @@ internal suspend fun muatDataWidget(context: Context, sekarang: LocalDateTime = 
         }
         WaktuWidget(h.name.removePrefix("Sholat ").trim(), jam, status)
     }
+    // Fase langit: lima waktu sholat (urut) + Terbit yang disimpan Beranda ("HH:mm").
+    val terbit = runCatching { com.islami.Aha.util.SecurePrefsProvider.get(context).getString("jadwal_terbit", null) }.getOrNull()
+    val j = urut.map { it.first.time }
+    val batasLangit = if (j.size >= 5) com.islami.Aha.util.FaseLangit.batas(j[0], terbit, j[1], j[2], j[3], j[4]) else null
+    val langit = batasLangit?.let { com.islami.Aha.util.FaseLangit.keadaan(it, jamSekarang) }
     val berikutnya = waktu.firstOrNull { it.jam != null && it.jam.isAfter(jamSekarang) }
     val besok = berikutnya == null
     val target = berikutnya ?: waktu.firstOrNull { it.jam != null }
@@ -118,7 +128,10 @@ internal suspend fun muatDataWidget(context: Context, sekarang: LocalDateTime = 
         berikutnyaJam = target?.jam?.let(::fmt),
         besok = besok,
         selesai = waktu.count { it.status == StatusWaktu.SELESAI },
-        modeCuti = modeCuti
+        modeCuti = modeCuti,
+        fase = langit?.fase,
+        siang = langit?.siang ?: true,
+        pergantianFase = batasLangit?.let { com.islami.Aha.util.FaseLangit.pergantianBerikutnya(it, jamSekarang) }
     )
 }
 
@@ -142,15 +155,38 @@ private fun bukaAplikasi() = GlanceModifier.clickable(
     actionStartActivity(Intent(LocalContext.current, MainActivity::class.java))
 )
 
+private fun latarFase(f: com.islami.Aha.util.FaseLangit.Fase?) = when (f) {
+    com.islami.Aha.util.FaseLangit.Fase.FAJAR -> R.drawable.widget_bg_fajar
+    com.islami.Aha.util.FaseLangit.Fase.PAGI -> R.drawable.widget_bg_pagi
+    com.islami.Aha.util.FaseLangit.Fase.SIANG -> R.drawable.widget_bg_siang
+    com.islami.Aha.util.FaseLangit.Fase.SORE -> R.drawable.widget_bg_sore
+    com.islami.Aha.util.FaseLangit.Fase.SENJA -> R.drawable.widget_bg_senja
+    com.islami.Aha.util.FaseLangit.Fase.MALAM -> R.drawable.widget_bg_malam
+    null -> R.drawable.widget_bg
+}
+
+/** Latar mengikuti fase langit; matahari / bulan samar di pojok kanan atas, di belakang isi. */
 @Composable
-private fun Latar(content: @Composable () -> Unit) {
+private fun Latar(d: DataWidget, content: @Composable () -> Unit) {
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(ImageProvider(R.drawable.widget_bg))
+            .background(ImageProvider(latarFase(d.fase)))
             .cornerRadius(24.dp)
             .then(bukaAplikasi())
     ) { content() }
+}
+
+/** Matahari (Terbit-Maghrib) / bulan sabit kecil, sebaris dengan label waktu. */
+@Composable
+private fun IkonLangit(d: DataWidget, ukuran: Int = 14) {
+    if (d.fase == null) return
+    Image(
+        provider = ImageProvider(if (d.siang) R.drawable.widget_matahari else R.drawable.widget_bulan),
+        contentDescription = null,
+        modifier = GlanceModifier.size(ukuran.dp)
+    )
+    Spacer(GlanceModifier.width(4.dp))
 }
 
 @Composable
@@ -204,11 +240,14 @@ private fun Lingkaran(status: StatusWaktu, ukuran: Int) {
 @Composable
 private fun BlokBerikutnya(d: DataWidget, ukuranNama: Int) {
     Column {
-        Text(
-            if (d.besok) "Sholat berikutnya · besok" else "Sholat berikutnya",
-            style = TextStyle(color = PutihRedup, fontSize = 11.sp),
-            maxLines = 1
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IkonLangit(d)
+            Text(
+                if (d.besok) "Sholat berikutnya · besok" else "Sholat berikutnya",
+                style = TextStyle(color = PutihRedup, fontSize = 11.sp),
+                maxLines = 1
+            )
+        }
         if (d.berikutnyaNama != null) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(d.berikutnyaNama, style = TextStyle(color = Putih, fontSize = ukuranNama.sp, fontWeight = FontWeight.Bold), maxLines = 1)
@@ -238,6 +277,7 @@ private fun TampilanKecil(d: DataWidget) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Logo(26)
             Spacer(GlanceModifier.defaultWeight())
+            IkonLangit(d)
             Text(if (d.besok) "Besok" else "Berikutnya", style = TextStyle(color = PutihRedup, fontSize = 11.sp))
         }
         Spacer(GlanceModifier.defaultWeight())
@@ -258,7 +298,10 @@ private fun TampilanPendek(d: DataWidget) {
         Logo(32)
         Spacer(GlanceModifier.width(10.dp))
         Column(modifier = GlanceModifier.defaultWeight()) {
-            Text(if (d.besok) "Berikutnya · besok" else "Berikutnya", style = TextStyle(color = PutihRedup, fontSize = 11.sp), maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IkonLangit(d)
+                Text(if (d.besok) "Berikutnya · besok" else "Berikutnya", style = TextStyle(color = PutihRedup, fontSize = 11.sp), maxLines = 1)
+            }
             Text(
                 listOfNotNull(d.berikutnyaNama, d.berikutnyaJam).joinToString(" ").ifBlank { "Jadwal belum ada" },
                 style = TextStyle(color = Putih, fontSize = 16.sp, fontWeight = FontWeight.Bold),
@@ -341,7 +384,7 @@ private fun TampilanTinggi(d: DataWidget) {
 @Composable
 private fun KontenWidget(d: DataWidget) {
     val ukuran = LocalSize.current
-    Latar {
+    Latar(d) {
         when {
             ukuran.width < 250.dp -> TampilanKecil(d)
             ukuran.height < 110.dp -> TampilanPendek(d)
@@ -404,7 +447,9 @@ object AhaWidgetUpdater {
             val ids = idWidget(app)
             if (ids.isEmpty()) return@runCatching
             val sekarang = LocalDateTime.now()
-            val jamBerikut = d.waktu.mapNotNull { it.jam }.firstOrNull { it.isAfter(sekarang.toLocalTime()) }
+            // Pergantian waktu sholat ATAU fase langit (Terbit), mana yang lebih dulu.
+            val jamBerikut = (d.waktu.mapNotNull { it.jam } + listOfNotNull(d.pergantianFase))
+                .filter { it.isAfter(sekarang.toLocalTime()) }.minOrNull()
             val target = if (jamBerikut != null) LocalDate.now().atTime(jamBerikut)
             else LocalDate.now().plusDays(1).atStartOfDay().plusMinutes(1)
             val millis = target.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
