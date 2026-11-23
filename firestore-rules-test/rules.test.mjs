@@ -1683,3 +1683,126 @@ describe("logs: hanya peserta aktif (celah 3)", () => {
     await assertFails(setDoc(ref(ALICE), log()));
   });
 });
+
+// ---------------------------------------------------------------------------------------------------
+// Q1 (24 Nov 2026): aturan harus menerima KEDUA klien. Bentuk "versi lama" disalin dari dokumen produksi
+// (hanya nama field & tipe, dibaca 23 Nov 2026): 39 profil users/{uid}, 466 logs, 72 meta/notifikasi,
+// jadwal_pengingat. Versi lama = rilis Play (v1.2.0) sebelum Paket 1-3.
+// ---------------------------------------------------------------------------------------------------
+describe("klien versi lama (bentuk produksi 23 Nov 2026) tetap diterima", () => {
+  const profilLama = (o = {}) => ({
+    jenis_kelamin: "laki_laki",
+    rentang_umur: "19-25",
+    status_aktivitas: "mahasiswa",
+    pilihan_awal: null,
+    manufaktur: "Xiaomi",
+    tanggal_mulai: serverTimestamp(),
+    disetujui_pada: serverTimestamp(),
+    ...o,
+  });
+  const refUser = (uid = ALICE, dbx = db) => doc(dbx(uid), "users", uid);
+
+  for (const [nama, bentuk] of [
+    ["pilihan_awal null", {}],
+    ["pilihan_awal array", { pilihan_awal: ["dhuha"] }],
+    ["dengan kode_responden", { kode_responden: "PE-01-UNP" }],
+    ["rentang 15-18 (data lama)", { rentang_umur: "15-18" }],
+  ]) {
+    test(`profil lama dibuat: ${nama}`, () => assertSucceeds(setDoc(refUser(), profilLama(bentuk))));
+  }
+
+  test("profil lama oleh akun anonim (20 dari 39 profil produksi)", () =>
+    assertSucceeds(setDoc(refUser(ALICE, dbAnonim), profilLama())));
+
+  test("profil lama diperbarui (merge, tanpa field baru) dan berhenti ikut", async () => {
+    await seed(`users/${ALICE}`, profilLama({ tanggal_mulai: MULAI, disetujui_pada: MULAI }));
+    await assertSucceeds(setDoc(refUser(), { status_aktivitas: "pekerja", manufaktur: "OPPO" }, { merge: true }));
+    await assertSucceeds(setDoc(refUser(), { ditarik_pada: serverTimestamp() }, { merge: true }));
+  });
+
+  const pesertaLama = () => seed(`users/${ALICE}`, profilLama({ tanggal_mulai: MULAI, disetujui_pada: MULAI }));
+
+  // Sepuluh bentuk log produksi (jenis field persis; nilai contoh).
+  const bentukLog = [
+    ["sholat wajib dengan selisih", {}, { selisih_menit_dari_adzan: 12 }],
+    ["sholat wajib tanpa selisih, nama_detail_asli null", {}, { nama_detail_asli: null }],
+    ["tertinggal (status tidak)", {}, { status: "tidak", sumber_pencatatan: "dari_notifikasi" }],
+    ["udzur Mode Cuti lama: jam & sumber null", {}, { status: "udzur", jam_pencatatan: null, sumber_pencatatan: null, nama_detail_asli: null }],
+    ["sumber tidak_diketahui", {}, { sumber_pencatatan: "tidak_diketahui" }],
+    ["dari_notifikasi_dibuka", {}, { sumber_pencatatan: "dari_notifikasi_dibuka" }],
+    ["sholat sunnah", {}, { jenis_ibadah: "sholat_sunnah", nama_detail: "dhuha", nama_detail_asli: "Dhuha" }],
+    ["dzikir mode centang", { idLokal: "sesi-1" }, { ...DZ }],
+    ["dzikir dengan target", { idLokal: "sesi-2" }, { ...DZ, nama_detail: "istighfar", waktu_dzikir: "bebas", target_hitungan: 100, nama_detail_asli: null }],
+    ["dzikir dengan selisih", { idLokal: "sesi-3" }, { ...DZ, selisih_menit_dari_adzan: 20 }],
+  ];
+  for (const [nama, { idLokal } = {}, o] of bentukLog) {
+    test(`log lama: ${nama}`, async () => {
+      await pesertaLama();
+      await assertSucceeds(setDoc(doc(db(ALICE), "logs", logId(o, ALICE, idLokal ?? "sesi-1")), log(o)));
+    });
+  }
+
+  test("token FCM & jadwal_pengingat bentuk lama", async () => {
+    await assertSucceeds(setDoc(doc(db(ALICE), `users/${ALICE}/meta/notifikasi`),
+      { fcm_token: "t".repeat(140), fcm_token_diperbarui: serverTimestamp() }));
+    await assertSucceeds(setDoc(doc(db(ALICE), `users/${ALICE}/jadwal_pengingat/default_1_20261124`), {
+      id_pengingat: "default_1", jenis_ibadah: "sholat_wajib", nama_detail: "subuh",
+      waktu_kirim: Timestamp.fromDate(new Date(Date.now() + 36e5)),
+    }));
+  });
+});
+
+describe("klien versi baru: semua field baru (Paket 1-3, A2, jenis_build, periode_cuti)", () => {
+  const profilBaru = (o = {}) => {
+    const p = profil({
+      umur: 22, domisili_kabkota: "Kota Kediri", provinsi: "Jawa Timur", negara: "Indonesia",
+      sumber_domisili: "manual", izin_lokasi: false, izin_notifikasi: true, status_login: "google",
+      jumlah_dibatalkan: 2, jenis_build: "rilis", manufaktur: "Xiaomi", ...o,
+    });
+    delete p.rentang_umur; // versi baru tidak mengirim rentang_umur bila umur terisi
+    return p;
+  };
+  const refUser = () => doc(db(ALICE), "users", ALICE);
+
+  test("profil baru lengkap dibuat dan diperbarui", async () => {
+    await assertSucceeds(setDoc(refUser(), profilBaru()));
+    await assertSucceeds(setDoc(refUser(), { sumber_domisili: "gps", domisili_kabkota: "Kabupaten Nganjuk", jenis_build: "debug" }, { merge: true }));
+  });
+
+  test("profil lama dilengkapi versi baru (migrasi Q2): umur, domisili, status_login, jenis_build; rentang_umur tetap", async () => {
+    await seed(`users/${ALICE}`, profil({ rentang_umur: "19-25", tanggal_mulai: MULAI, disetujui_pada: MULAI }));
+    await assertSucceeds(setDoc(refUser(), {
+      umur: 23, domisili_kabkota: "Kota Kediri", provinsi: "Jawa Timur", negara: "Indonesia", sumber_domisili: "manual",
+      status_login: "anonim", jenis_build: "rilis", izin_lokasi: false, izin_notifikasi: true,
+    }, { merge: true }));
+    await assertSucceeds(setDoc(refUser(), { negara: "Indonesia", sumber_domisili: "jaringan" }, { merge: true }));
+  });
+
+  test("field baru tetap divalidasi bila ada", async () => {
+    for (const salah of [
+      { umur: 17 }, { umur: "22" }, { negara: "" }, { negara: "x".repeat(101) }, { sumber_domisili: "ip" },
+      { izin_lokasi: "ya" }, { status_login: "facebook" }, { jumlah_dibatalkan: -1 }, { jenis_build: "release" },
+      { field_asing: 1 },
+    ]) {
+      await assertFails(setDoc(refUser(), profilBaru(salah)));
+    }
+  });
+
+  test("log baru lengkap: keterangan_waktu, cara_sholat, dzikir terkait_sholat, udzur otomatis, konfirmasi", async () => {
+    await seedPeserta();
+    await assertSucceeds(tulisLog({ keterangan_waktu: "tepat_waktu", cara_sholat: "berjamaah_masjid", selisih_menit_dari_adzan: 5 }));
+    await assertSucceeds(tulisLog({ nama_detail: "ashar", status: "tidak", alasan_tertinggal: "ketiduran" }));
+    await assertSucceeds(tulisLog({ nama_detail: "maghrib", status: "udzur", jam_pencatatan: null, sumber_pencatatan: "otomatis_mode_cuti", nama_detail_asli: null }));
+    await assertSucceeds(tulisLog({ nama_detail: "isya", jadwal_tidak_tersedia: true }));
+    await assertSucceeds(setDoc(doc(db(ALICE), "logs", logId({ ...DZ, nama_detail: "dzikir_bada_sholat", waktu_dzikir: "bada_sholat" })),
+      log({ ...DZ, nama_detail: "dzikir_bada_sholat", waktu_dzikir: "bada_sholat", terkait_sholat: "subuh" })));
+  });
+
+  test("periode_cuti dibuat lalu ditutup", async () => {
+    await seedPeserta();
+    const ms = Date.parse("2026-11-19T09:00:00Z");
+    const ref = doc(db(ALICE), `users/${ALICE}/periode_cuti/cuti-${ms}`);
+    await assertSucceeds(setDoc(ref, { mode_cuti_mulai: Timestamp.fromMillis(ms), mode_cuti_selesai: null, offset_waktu: "+07:00" }));
+    await assertSucceeds(setDoc(ref, { mode_cuti_mulai: Timestamp.fromMillis(ms), mode_cuti_selesai: Timestamp.fromMillis(ms + 6 * 36e5), offset_waktu: "+07:00" }));
+  });
+});
