@@ -1277,8 +1277,8 @@ class HomeViewModel @Inject constructor(
                     UserPreferencesManager.umur.value, UserPreferencesManager.statusAktivitas.value,
                     researchLogRepository.domisili.baca()?.kabkota
                 ),
-                anonimBelumTerkirim = setuju == true &&
-                    researchLogRepository.statusLogin() == com.islami.Aha.data.research.ResearchSchema.Profil.LOGIN_ANONIM,
+                // R2: sama dengan kenyataan unggahan (anonim di rilis); di debug anonim boleh mengunggah.
+                anonimBelumTerkirim = setuju == true && !researchLogRepository.akunBolehIkutPenelitian(),
                 ajakanPenelitian = ajakan,
                 tampilKartuIkut = ajakan == AjakanPenelitian.IKUT &&
                     hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),

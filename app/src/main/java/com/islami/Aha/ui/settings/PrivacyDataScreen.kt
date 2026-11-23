@@ -71,7 +71,9 @@ data class PrivacyDataUiState(
     val domisili: com.islami.Aha.data.domisili.Domisili? = null,
     val izinLokasi: Boolean = false,
     val pilihDomisiliDibuka: Boolean = false,
-    val memperbaruiDomisili: Boolean = false
+    val memperbaruiDomisili: Boolean = false,
+    /** R2: setuju tetapi akun ini belum boleh mengunggah (anonim di rilis): catatan menunggu di HP. */
+    val belumTerkirim: Boolean = false
 )
 
 @HiltViewModel
@@ -92,6 +94,7 @@ class PrivacyDataViewModel @Inject constructor(
             ikutPenelitian = researchLogRepository.researchConsent() == true,
             isLoggedIn = firebaseAuth.currentUser != null,
             isAnonim = firebaseAuth.currentUser?.isAnonymous == true,
+            belumTerkirim = researchLogRepository.researchConsent() == true && !researchLogRepository.akunBolehIkutPenelitian(),
             idPengguna = firebaseAuth.currentUser?.uid,
             bolehIkut = researchLogRepository.umurBolehIkutPenelitian(),
             domisili = researchLogRepository.domisili.baca(),
@@ -279,7 +282,7 @@ fun PrivacyDataScreen(
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             // R2: tetap terlihat selama akun anonim yang sudah setuju belum ditautkan.
-            if (uiState.isAnonim && uiState.ikutPenelitian) {
+            if (uiState.belumTerkirim) {
                 com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun)
             }
             Kelompok("Penelitian") {
@@ -294,6 +297,8 @@ fun PrivacyDataScreen(
                         Text("Ikut penelitian", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(
                             when {
+                                uiState.ikutPenelitian && uiState.belumTerkirim ->
+                                    "Catatan tersimpan di HP dan baru dikirim setelah akun ditautkan."
                                 uiState.ikutPenelitian -> "Catatan ibadahmu dikirim untuk penelitian skripsi."
                                 !uiState.bolehIkut -> "Penelitian hanya untuk usia 18 tahun ke atas. Aplikasi tetap bisa dipakai penuh."
                                 else -> "Catatan tetap tersimpan di HP dan tidak dikirim untuk penelitian."
