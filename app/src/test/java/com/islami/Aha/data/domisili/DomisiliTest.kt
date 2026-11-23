@@ -34,7 +34,7 @@ class DomisiliTest {
     }
 
     @Test
-    fun `store - GPS diperbarui seminggu sekali, manual digantikan GPS bila izin ada`() {
+    fun `store - GPS diperbarui seminggu sekali, pilihan manual tidak ditimpa otomatis`() {
         val store = DomisiliStore(FakeSharedPreferences())
         val t0 = 1_000_000_000_000L
         assertTrue(store.perluPerbaruiGps(t0))
@@ -43,31 +43,44 @@ class DomisiliTest {
         assertTrue(store.perluPerbaruiGps(t0 + DomisiliStore.INTERVAL_GPS_MS))
         assertTrue(store.perluPerbaruiGps(t0 - 1)) // jam HP mundur
         store.simpan(Domisili("Kota Malang", "Jawa Timur", "Indonesia", ResearchSchema.Profil.SUMBER_MANUAL, t0))
-        assertTrue(store.perluPerbaruiGps(t0 + 1))
+        assertFalse(store.perluPerbaruiGps(t0 + 1))
+        assertFalse(store.perluPerbaruiGps(t0 + 10 * DomisiliStore.INTERVAL_GPS_MS))
         assertEquals("Kota Malang, Jawa Timur", store.baca()!!.label)
+        // Negara dari jaringan saja: GPS boleh melengkapinya.
+        store.simpan(Domisili(null, null, "Indonesia", ResearchSchema.Profil.SUMBER_JARINGAN, t0))
+        assertTrue(store.perluPerbaruiGps(t0 + 1))
         store.hapus()
         assertNull(store.baca())
     }
 
     @Test
-    fun `file wilayah - terbaca, dan masih DITANDAI CONTOH (ganti dengan data resmi BPS-Kemendagri)`() {
-        val f = File("src/main/assets/${WilayahIndonesia.ASSET}")
-        val w = WilayahIndonesia.dariJson(f.readText())
-        assertTrue(w.provinsi.isNotEmpty())
-        assertTrue(w.provinsi.all { p -> p.kabkota.isNotEmpty() && p.kabkota.all { it.startsWith("Kabupaten ") || it.startsWith("Kota ") } })
-        // Tes ini sengaja menjaga penanda: selama datanya contoh, layar pemilih menampilkan "DATA CONTOH".
-        // Saat data resmi masuk, ubah "contoh" menjadi false dan sesuaikan baris ini.
-        assertTrue(w.contoh)
+    fun `file wilayah resmi - 38 provinsi, 514 kab_kota, semuanya bertitik pusat di Indonesia`() {
+        val teks = File("src/main/assets/${WilayahIndonesia.ASSET}").readText()
+        val w = WilayahIndonesia.dariJson(teks)
+        assertEquals(38, w.provinsi.size)
+        assertEquals(514, w.provinsi.sumOf { it.kabkota.size })
+        assertTrue(w.provinsi.all { p -> p.kabkota.all { it.startsWith("Kabupaten ") || it.startsWith("Kota ") } })
+        assertTrue(w.provinsi.all { p -> p.kabkota.all { it in p.titik } })
+        assertTrue(w.provinsi.flatMap { it.titik.values }.all { it.lat in -11.5..6.5 && it.lon in 94.5..141.5 })
+        assertTrue(w.provinsi.all { p -> p.kabkota.size == p.kabkota.toSet().size }) // tanpa nama ganda per provinsi
+        assertFalse(teks.contains("\"contoh\""))
+        assertTrue(w.sumber!!.contains("v2026.11"))
+        val kediri = w.titik("Jawa Timur", "Kota Kediri")!!
+        assertEquals(-7.81, kediri.lat, 0.05)
+        assertEquals(112.01, kediri.lon, 0.05)
+        assertEquals(123.54, w.titik("Sulawesi Tenggara", "Kabupaten Wakatobi")!!.lon, 0.05) // dikoreksi
     }
 
     @Test
-    fun `json - provinsi tanpa kab_kota dibuang, contoh bawaan false`() {
+    fun `json - provinsi tanpa kab_kota dibuang, kab_kota string atau objek bertitik`() {
         val w = WilayahIndonesia.dariJson(
-            """{"provinsi":[{"nama":"A","kabkota":["Kota X"," "]},{"nama":"B","kabkota":[]}]}"""
+            """{"provinsi":[{"nama":"A","kabkota":["Kota X"," ",{"nama":"Kota Y","lat":-7.5,"lon":112.5},{"nama":"Kota Z","lat":null,"lon":null}]},{"nama":"B","kabkota":[]}]}"""
         )
         assertEquals(listOf("A"), w.provinsi.map { it.nama })
-        assertEquals(listOf("Kota X"), w.provinsi.single().kabkota)
-        assertFalse(w.contoh)
+        assertEquals(listOf("Kota X", "Kota Y", "Kota Z"), w.provinsi.single().kabkota)
+        assertEquals(WilayahIndonesia.Titik(-7.5, 112.5), w.titik("A", "Kota Y"))
+        assertNull(w.titik("A", "Kota X"))
+        assertNull(w.titik("A", "Kota Z"))
     }
 
     @Test

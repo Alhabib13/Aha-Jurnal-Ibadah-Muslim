@@ -106,12 +106,17 @@ class DomisiliStore(private val prefs: SharedPreferences) {
     }
 
     /**
-     * Perlu diperbarui dari GPS? Belum ada, atau isian GPS terakhir sudah [INTERVAL_GPS_MS] lalu, atau
-     * isian manual (izin lokasi kini diberikan: GPS menggantikannya).
+     * Perlu diperbarui otomatis dari GPS? Belum ada, isian negara dari jaringan, atau isian GPS terakhir
+     * sudah [INTERVAL_GPS_MS] lalu. Pilihan MANUAL tidak pernah ditimpa otomatis (hanya bila pengguna
+     * sendiri meminta "perbarui dari lokasi" di Privasi & Data).
      */
     fun perluPerbaruiGps(nowMs: Long): Boolean {
         val d = baca() ?: return true
-        return d.sumber != ResearchSchema.Profil.SUMBER_GPS || nowMs - d.diperbaruiMs >= INTERVAL_GPS_MS || nowMs < d.diperbaruiMs
+        return when (d.sumber) {
+            ResearchSchema.Profil.SUMBER_MANUAL -> false
+            ResearchSchema.Profil.SUMBER_GPS -> nowMs - d.diperbaruiMs >= INTERVAL_GPS_MS || nowMs < d.diperbaruiMs
+            else -> true
+        }
     }
 
     companion object {

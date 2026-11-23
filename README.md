@@ -36,6 +36,21 @@ proyek). Selama belum aktif, aplikasi tetap berjalan sebagai tamu tanpa error.
 Masih harus dikerjakan sebelum rilis: perbarui kebijakan privasi (dua salinan) dan Data Safety
 (data kini terkirim tanpa login, dengan ID acak).
 
+### Data wilayah (domisili manual & jadwal sholat, 2026-11-23)
+
+`app/src/main/assets/wilayah/wilayah_indonesia.json`: 38 provinsi dan 514 kab/kota, dengan kode dan nama
+resmi Kemendagri, serta titik pusat tiap kab/kota (lat/lon, 4 desimal). Titik ini dipakai untuk jadwal
+sholat saat domisili dipilih manual tanpa izin lokasi (A3.3). Titik hanya disimpan di HP dan tidak dikirim.
+
+- Sumber: [cahyadsn/wilayah](https://github.com/cahyadsn/wilayah) rilis **v2026.11** (10 November 2026), lisensi MIT.
+  - `db/wilayah.sql` (kode & nama; kepala file: Kepmendagri No 300.2.2-2138 Tahun 2025, suntingan
+    terakhir 2026-02-13). README repo itu menyebut Kepmendagri No 300.2.2-2430 Tahun 2025.
+  - `db/wilayah_level_1_2.sql` (titik pusat kab/kota).
+- Koreksi: titik Kabupaten Wakatobi (74.07) di sumber tertulis bujur 23,5389. Ditulis 123,5389
+  (ibu kota Wangi-Wangi). Koreksi ini ada di `KOREKSI` pada skrip.
+- Bangun ulang: `python -I tools/buat_wilayah.py <folder_unduhan> app/src/main/assets/wilayah/wilayah_indonesia.json`
+  (cara unduh ada di docstring skrip). Jangan sunting file JSON dengan tangan.
+
 ### Aturan dataset penelitian: minggu, hari aktif, kelengkapan (perbaikan A1-A4, 2026-11-19)
 
 Diterapkan di `tools/ekspor_dataset.py` (rincian di docstring skrip itu).

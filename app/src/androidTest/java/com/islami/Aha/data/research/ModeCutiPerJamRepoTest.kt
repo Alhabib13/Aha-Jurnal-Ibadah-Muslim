@@ -254,4 +254,19 @@ class ModeCutiPerJamRepoTest {
         assertTrue(!repo.isiNegaraDariJaringan(4000L, kodeNegara = "my"))
         assertEquals("Kota Kediri", repo.domisili.baca()!!.kabkota)
     }
+
+    /** A3.3: domisili manual tanpa izin lokasi / tanpa lokasi terakhir -> jadwal sholat memakai titik pusat kab/kota (hanya di HP). */
+    @Test
+    fun domisiliManualTanpaLokasi_jadwalMemakaiTitikPusatKabKota() {
+        // Syarat titik pusat dipakai: tanpa izin lokasi (aplikasi uji baru dipasang) atau belum ada lokasi.
+        org.junit.Assume.assumeTrue(
+            !com.islami.Aha.util.LocationHelper.hasLocationPermission(ApplicationProvider.getApplicationContext<Context>()) ||
+                JadwalSholatTersimpan(prefs).lokasiTerakhir() == null
+        )
+        repo.simpanDomisiliManual("Jawa Timur", "Kota Kediri", nowMs = 3000L)
+        val lok = JadwalSholatTersimpan(prefs).lokasiTerakhir()!!
+        assertEquals(-7.81, lok.lat, 0.05)
+        assertEquals(112.01, lok.lon, 0.05)
+        assertEquals(ResearchSchema.Profil.SUMBER_MANUAL, repo.domisili.baca()!!.sumber)
+    }
 }

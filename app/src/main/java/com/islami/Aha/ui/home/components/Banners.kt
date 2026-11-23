@@ -113,7 +113,7 @@ fun SyncStatusBanner(message: String) {
 internal fun teksAjakan(jenis: com.islami.Aha.ui.home.AjakanPenelitian): Triple<String, String, String> = when (jenis) {
     com.islami.Aha.ui.home.AjakanPenelitian.IKUT -> Triple(
         "Bantu penelitian ibadah, cukup 1 menit",
-        "Ikut penelitian skripsi tentang kebiasaan ibadah. Cukup isi umur dan kesibukan, lalu setujui. " +
+        "Ikut penelitian skripsi tentang kebiasaan ibadah. Cukup isi umur, kesibukan, dan kabupaten/kota, lalu setujui. " +
             "Aplikasi tetap bisa dipakai penuh walaupun kamu tidak ikut.",
         "Ikut penelitian"
     )

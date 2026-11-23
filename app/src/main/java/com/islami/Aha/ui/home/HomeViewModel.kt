@@ -163,6 +163,10 @@ class HomeViewModel @Inject constructor(
     private val modeCutiMutex = kotlinx.coroutines.sync.Mutex()
     private var antreanTanyaHaid: List<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu> = emptyList()
 
+    // Dideklarasikan SEBELUM init: init memanggil refreshLocation(), yang bisa langsung memakai jadwal
+    // tersimpan (properti yang dideklarasikan sesudah init masih null saat itu -> NPE).
+    private val jadwalTersimpan by lazy { com.islami.Aha.data.jadwal.JadwalSholatTersimpan(sharedPreferences) }
+
     init {
         featureConfigRepository.refresh()
         refreshAuthState()
@@ -416,7 +420,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private val jadwalTersimpan by lazy { com.islami.Aha.data.jadwal.JadwalSholatTersimpan(sharedPreferences) }
 
     /**
      * Tanpa lokasi saat ini (izin ditolak / GPS mati / lokasi belum pernah ada): pakai jadwal
@@ -1036,6 +1039,29 @@ class HomeViewModel @Inject constructor(
         }
         if (setuju) perbaruiDomisiliGps()
         hitungLengkapiProfil()
+    }
+
+    /**
+     * Alur "Ikut penelitian", langkah domisili: domisili tersimpan (GPS/manual) atau, bila izin lokasi ada,
+     * hasil lokasi HP saat ini untuk dikonfirmasi. null = langsung pilih provinsi lalu kab/kota.
+     */
+    suspend fun domisiliUntukDikonfirmasi(): com.islami.Aha.data.domisili.Domisili? {
+        researchLogRepository.domisili.baca()
+            ?.takeIf { it.kabkota != null && it.sumber != com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_JARINGAN }
+            ?.let { return it }
+        return kotlinx.coroutines.withTimeoutOrNull(6_000) { researchLogRepository.domisiliDariLokasi() }
+            ?.takeIf { it.kabkota != null }
+    }
+
+    /** Domisili pilihan di alur Ikut penelitian; disimpan tepat sebelum persetujuan dicatat. */
+    fun simpanDomisiliPenelitian(d: com.islami.Aha.data.domisili.Domisili) {
+        val lama = researchLogRepository.domisili.baca()
+        if (lama?.copy(diperbaruiMs = 0) == d.copy(diperbaruiMs = 0)) return
+        if (d.sumber == com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_MANUAL) {
+            researchLogRepository.simpanDomisiliManual(d.provinsi.orEmpty(), d.kabkota.orEmpty())
+        } else {
+            researchLogRepository.simpanDomisiliGps(d)
+        }
     }
 
     /**

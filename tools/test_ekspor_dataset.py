@@ -63,9 +63,10 @@ class SaringTest(unittest.TestCase):
     def test_pengecualian_menang_atas_persetujuan(self):
         self.assertEqual(e.ALASAN_DIKECUALIKAN, e.alasan_ditolak("uji", dict(SETUJU), {"uji": "x"}))
 
-    def test_daftar_bawaan_memuat_kedua_akun_peneliti(self):
+    def test_daftar_bawaan_memuat_akun_peneliti(self):
         self.assertTrue(any(u.startswith("CGaucK") for u in e.AKUN_DIKECUALIKAN))
         self.assertTrue(any(u.startswith("wFx2J0") for u in e.AKUN_DIKECUALIKAN))
+        self.assertTrue(any(u.startswith("WNSsz2") for u in e.AKUN_DIKECUALIKAN))  # akun pengembang
         self.assertEqual(e.ALASAN_DIKECUALIKAN, e.alasan_ditolak("CGaucK5NM1W8rfpSUjn4h5Q3YSv1", dict(SETUJU)))
 
     def test_konversi_nilai_rest(self):

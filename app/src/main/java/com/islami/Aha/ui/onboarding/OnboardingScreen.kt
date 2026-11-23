@@ -71,6 +71,7 @@ import com.islami.Aha.util.AgeRange
 import com.islami.Aha.util.GenderProfile
 import com.islami.Aha.util.NotificationScheduler
 import com.islami.Aha.util.StatusAktivitas
+import com.islami.Aha.util.UserPreferencesManager
 
 // Onboarding pendek: umur, kesibukan, dan persetujuan penelitian pindah ke alur "Ikut penelitian"
 // (kartu / bottom sheet di Beranda); domisili manual hanya di Privasi & Data.
@@ -149,7 +150,11 @@ fun OnboardingScreen(
             HAL_FITUR -> Kerangka(halaman, aksiKanan = "Lewati" to { halaman = HAL_PROFIL }) {
                 PengenalanFitur(onLanjut = { lanjut() })
             }
-            HAL_PROFIL -> Kerangka(halaman) {
+            // Profil ibadah terkunci setelah disimpan. Onboarding yang diulang (mis. aplikasi ditutup di tengah
+            // jalan) melewati halaman ini; dulu pilihan baru tampak tersimpan padahal diabaikan.
+            HAL_PROFIL -> if (UserPreferencesManager.isGenderLocked) {
+                androidx.compose.runtime.LaunchedEffect(Unit) { lanjut() }
+            } else Kerangka(halaman) {
                 PilihProfil(
                     onSimpan = { profil -> viewModel.simpanProfil(profil); lanjut() },
                     onNanti = { lanjut() }

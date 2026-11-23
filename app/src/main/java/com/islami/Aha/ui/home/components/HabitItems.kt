@@ -173,7 +173,7 @@ fun HomeHabitItem(
         ) {
             if (terkunci || udzur) {
                 Icon(
-                    Icons.Default.Lock, contentDescription = "Belum masuk waktu",
+                    Icons.Default.Lock, contentDescription = if (udzur) "Udzur (Mode Cuti)" else "Belum masuk waktu",
                     tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp)
                 )
             } else {

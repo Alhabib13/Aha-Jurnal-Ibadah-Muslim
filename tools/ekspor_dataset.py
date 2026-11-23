@@ -59,9 +59,11 @@ PROJECT = "aha-jurnal-ibadah-muslim"
 
 # Akun yang TIDAK boleh masuk dataset (akun uji, akun peneliti). Ubah di sini saja.
 AKUN_DIKECUALIKAN = {
-    "CGaucK5NM1W8rfpSUjn4h5Q3YSv1": "akun uji penelitian (khabibhusein14)",
+    "CGaucK5NM1W8rfpSUjn4h5Q3YSv1": "akun uji penelitian (akun Google di HP uji Mi 10T Pro)",
     "wFx2J0kZoIfNjWwbJF0pZx2I5qw2": "HP peneliti (Xiaomi, akun tanpa login)",
     "XeBUPqWyjEWS40m6BHLstKZYBxV2": "HP uji Mi 10T Pro (akun tanpa login, 8 Nov 2026)",
+    "WNSsz2TYaUZ7SjQIBxTovUiBokI2": "akun pengembang (login Firebase CLI), dicek di Auth 23 Nov 2026",
+    "K9y5u9KFWzYc51nL2xZjsgvkVn62": "akun anonim dari tes otomatis build debug, 21 Nov 2026 (tanpa profil)",
 }
 
 # Urutan kolom CSV = field `logs` (ResearchSchema.Log). Field tak dikenal ditambahkan di belakang.

@@ -41,8 +41,7 @@ private const val BATAS_TANPA_CARI = 10
 
 /**
  * Paket 3: domisili manual saat izin lokasi ditolak. Satu ketukan per langkah: provinsi, lalu kab/kota.
- * Sumber daftarnya satu file data ([WilayahIndonesia.ASSET]); selama isinya contoh, layar ini
- * menandainya dengan jelas.
+ * Sumber daftarnya satu file data resmi ([WilayahIndonesia.ASSET]).
  *
  * Dipakai di dalam Column yang mengisi layar (LayarPenuh).
  */
@@ -79,18 +78,6 @@ fun ColumnScope.PilihDomisili(
             "Cukup kabupaten/kota, untuk penelitian. Alamat lengkap dan lokasi HP tidak diminta.",
             fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (wilayah.contoh) {
-            Text(
-                "DATA CONTOH: daftar ini belum lengkap dan belum memakai data resmi BPS/Kemendagri.",
-                fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
-                    .padding(10.dp)
-            )
-        }
         val semua = prov?.kabkota ?: wilayah.provinsi.map { it.nama }
         if (semua.size > BATAS_TANPA_CARI) {
             OutlinedTextField(

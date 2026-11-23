@@ -1157,23 +1157,39 @@ class ResearchLogRepository @Inject constructor(
         if (researchConsent() != true) return false
         if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context)) return isiNegaraDariJaringan(nowMs)
         if (!paksa && !domisili.perluPerbaruiGps(nowMs)) return false
-        val lokasi = com.islami.Aha.util.LocationHelper.getCachedLocationQuick(context) ?: return false
-        if (!android.location.Geocoder.isPresent()) return false
+        val baru = domisiliDariLokasi(nowMs) ?: return false
+        val lama = domisili.baca()
+        domisili.simpan(baru)
+        val berubah = lama?.copy(diperbaruiMs = 0) != baru.copy(diperbaruiMs = 0)
+        if (berubah) scheduleUpload()
+        return berubah
+    }
+
+    /**
+     * Domisili dari lokasi terakhir HP (reverse geocoding di HP), TANPA menyimpannya. null bila izin lokasi
+     * tidak ada, lokasi belum terbaca, atau geocoder tidak mengenali tempatnya. Dipakai juga oleh layar
+     * konfirmasi domisili di alur Ikut penelitian (sebelum persetujuan; disimpan hanya bila setuju).
+     */
+    suspend fun domisiliDariLokasi(nowMs: Long = System.currentTimeMillis()): com.islami.Aha.data.domisili.Domisili? {
+        if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context)) return null
+        val lokasi = com.islami.Aha.util.LocationHelper.getCachedLocationQuick(context) ?: return null
+        if (!android.location.Geocoder.isPresent()) return null
         val alamat = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 @Suppress("DEPRECATION")
                 android.location.Geocoder(context, java.util.Locale.forLanguageTag("id-ID"))
                     .getFromLocation(lokasi.latitude, lokasi.longitude, 1)?.firstOrNull()
             }.getOrNull()
-        } ?: return false
-        val baru = com.islami.Aha.data.domisili.DomisiliAlamat.dariAlamat(
+        } ?: return null
+        return com.islami.Aha.data.domisili.DomisiliAlamat.dariAlamat(
             alamat.subAdminArea, alamat.locality, alamat.adminArea, alamat.countryName, nowMs
-        ) ?: return false
-        val lama = domisili.baca()
-        domisili.simpan(baru)
-        val berubah = lama?.copy(diperbaruiMs = 0) != baru.copy(diperbaruiMs = 0)
-        if (berubah) scheduleUpload()
-        return berubah
+        )
+    }
+
+    /** Domisili GPS yang sudah dikonfirmasi pengguna (alur Ikut penelitian: "Benar"). */
+    fun simpanDomisiliGps(d: com.islami.Aha.data.domisili.Domisili) {
+        domisili.simpan(d.copy(sumber = ResearchSchema.Profil.SUMBER_GPS))
+        scheduleUpload()
     }
 
     /**
@@ -1203,6 +1219,12 @@ class ResearchLogRepository @Inject constructor(
                 sumber = ResearchSchema.Profil.SUMBER_MANUAL, diperbaruiMs = nowMs
             )
         )
+        // A3.3: tanpa izin lokasi, atau belum pernah ada lokasi (mis. layanan lokasi HP mati), jadwal sholat
+        // memakai titik pusat kab/kota pilihan (hanya di HP). Lokasi GPS berikutnya menggantikannya.
+        if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context) || jadwalTersimpan.lokasiTerakhir() == null) {
+            com.islami.Aha.data.domisili.WilayahIndonesia.muat(context).titik(provinsi, kabkota)
+                ?.let { jadwalTersimpan.catatLokasi(it.lat, it.lon) }
+        }
         scheduleUpload()
     }
 
