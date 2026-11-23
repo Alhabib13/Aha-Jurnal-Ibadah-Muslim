@@ -367,8 +367,8 @@ KOLOM_BIODATA = [
     "user_id", "jenis_kelamin", "umur", "kelompok_umur", "status_aktivitas", "domisili_kabkota", "provinsi",
     "negara", "sumber_domisili", "pilihan_awal", "manufaktur", "izin_lokasi", "izin_notifikasi", "status_login",
     "tanggal_mulai", "disetujui_pada", "ditarik_pada", "memenuhi_syarat",
-    # Tambahan (tidak ada di contoh): data lama & alasan tidak memenuhi syarat.
-    "rentang_umur", "alasan_tidak_memenuhi",
+    # Tambahan (tidak ada di contoh): data lama, sumber status_login (profil / auth), alasan tidak memenuhi syarat.
+    "rentang_umur", "status_login_sumber", "alasan_tidak_memenuhi",
 ]
 RENTANG_DEWASA = {"19-25", "26-35", ">35"}
 
@@ -384,9 +384,23 @@ def kelompok_umur(umur, rentang=None):
     return {"19-25": "muda", ">35": "dewasa"}.get(rentang)
 
 
-def alasan_tidak_memenuhi(p):
+def status_login_efektif(p, status_auth=None):
+    """
+    (status_login, sumber). Profil versi baru membawa status_login ("profil"). Profil versi lama tidak: dipakai
+    jenis akun dari Firebase Auth berdasarkan UID ("auth"; google.com -> google, password -> email, tanpa
+    penyedia -> anonim, tidak ditemukan -> None). [status_auth] = hasil status_auth_dari_uid() untuk UID ini.
+    """
+    if p.get("status_login"):
+        return p["status_login"], "profil"
+    if status_auth is None:
+        return None, None
+    return status_auth.get("status"), "auth"
+
+
+def alasan_tidak_memenuhi(p, status_auth=None):
     """Daftar alasan responden (users/{uid}) TIDAK memenuhi syarat pengguna; kosong = memenuhi.
-    Persetujuan & penarikan sudah disaring lebih dulu (saring())."""
+    Persetujuan & penarikan sudah disaring lebih dulu (saring()). Umur: angka bila ada; profil lama tanpa umur
+    memakai rentang_umur HANYA untuk kriteria >= 18 (kolom umur tetap kosong)."""
     alasan = []
     umur = p.get("umur")
     if isinstance(umur, int):
@@ -396,8 +410,11 @@ def alasan_tidak_memenuhi(p):
         alasan.append("umur tidak diketahui")
     if p.get("negara") != NEGARA_SYARAT:
         alasan.append("negara bukan Indonesia" if p.get("negara") else "domisili kosong")
-    if p.get("status_login") == "anonim":
+    login, _ = status_login_efektif(p, status_auth)
+    if login == "anonim":
         alasan.append("akun anonim")
+    elif login not in ("google", "email"):
+        alasan.append("jenis akun tidak diketahui" if status_auth is None or status_auth.get("ditemukan") else "akun tidak ada di Auth")
     if p.get("disetujui_pada") is None:
         alasan.append("belum menyetujui")
     if p.get("ditarik_pada") is not None:
@@ -405,8 +422,9 @@ def alasan_tidak_memenuhi(p):
     return alasan
 
 
-def baris_biodata(uid, p):
-    alasan = alasan_tidak_memenuhi(p)
+def baris_biodata(uid, p, status_auth=None):
+    alasan = alasan_tidak_memenuhi(p, status_auth)
+    login, sumber_login = status_login_efektif(p, status_auth)
     pilihan = p.get("pilihan_awal")
     return {
         "user_id": uid,
@@ -422,7 +440,8 @@ def baris_biodata(uid, p):
         "manufaktur": p.get("manufaktur"),
         "izin_lokasi": _ya_tidak(p.get("izin_lokasi")),
         "izin_notifikasi": _ya_tidak(p.get("izin_notifikasi")),
-        "status_login": p.get("status_login"),
+        "status_login": login,
+        "status_login_sumber": sumber_login,
         "tanggal_mulai": waktu_lokal(p.get("tanggal_mulai"), ZONA_BIODATA),
         "disetujui_pada": waktu_lokal(p.get("disetujui_pada"), ZONA_BIODATA),
         "ditarik_pada": waktu_lokal(p.get("ditarik_pada"), ZONA_BIODATA),
@@ -633,6 +652,10 @@ KETERANGAN = [
     "Syarat pengguna (Biodata.memenuhi_syarat): menyetujui & belum berhenti, umur >= 18, negara Indonesia, "
     "bukan akun anonim. Akun di AKUN_DIKECUALIKAN dibuang seluruhnya.",
     "Syarat minggu (Dataset_Mingguan.masuk_dataset): pengguna memenuhi syarat dan hari_aktif >= 4.",
+    "Umur: kolom umur dari profil versi baru. Profil versi lama hanya punya rentang_umur: dipakai HANYA untuk "
+    "kriteria umur >= 18 (19-25, 26-35, >35), kolom umur tetap kosong.",
+    "status_login: dari profil (versi baru). Profil versi lama tanpa status_login: dari Firebase Auth berdasarkan UID "
+    "(google/email = login; anonim atau tidak ditemukan = tidak memenuhi). Sumbernya di status_login_sumber.",
     "hari_aktif: hari dengan minimal satu catatan yang ditekan pengguna; hari yang hanya berisi udzur Mode Cuti tidak aktif.",
     "Kelengkapan sholat = dikerjakan / (5 x hari_aktif - udzur pada hari aktif); hari tanpa catatan tidak dihitung. "
     "Dzuhur termasuk Jumat. sholat_wajib_udzur = sholat wajib udzur pada hari aktif.",
@@ -785,6 +808,34 @@ def token_akses():
     return json.load(urllib.request.urlopen("https://oauth2.googleapis.com/token", body))["access_token"]
 
 
+def status_auth_dari_providers(daftar_penyedia):
+    """Jenis akun dari providerUserInfo Firebase Auth (tanpa email)."""
+    p = set(daftar_penyedia)
+    if "google.com" in p:
+        return "google"
+    if "password" in p:
+        return "email"
+    return "anonim" if not p else "lainnya"
+
+
+def status_auth_dari_uid(uids, token):
+    """HANYA MEMBACA Firebase Auth (Identity Toolkit, hak Admin dari login Firebase CLI): uid -> {status, ditemukan}.
+    Hanya providerId yang dipakai; email dan data lain tidak disimpan atau dicetak."""
+    hasil = {u: {"status": None, "ditemukan": False} for u in uids}
+    daftar = sorted(uids)
+    for i in range(0, len(daftar), 100):
+        body = json.dumps({"localId": daftar[i:i + 100]}).encode()
+        req = urllib.request.Request(
+            f"https://identitytoolkit.googleapis.com/v1/projects/{PROJECT}/accounts:lookup", data=body, method="POST",
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "x-goog-user-project": PROJECT})
+        for u in json.load(urllib.request.urlopen(req)).get("users", []):
+            hasil[u["localId"]] = {
+                "status": status_auth_dari_providers(x.get("providerId") for x in u.get("providerUserInfo", [])),
+                "ditemukan": True,
+            }
+    return hasil
+
+
 def ambil_koleksi(koleksi, token):
     """Semua dokumen satu koleksi (boleh subkoleksi, mis. users/{uid}/dzikir_habits), sebagai (id, field)."""
     dasar = f"https://firestore.googleapis.com/v1/projects/{PROJECT}/databases/(default)/documents/{koleksi}"
@@ -903,12 +954,40 @@ def baris_ringkasan_paket4(biodata, mingguan, kosong, aturan, periode_baris):
     return b
 
 
+KOLOM_CEK_DEBUG = ["alasan_ditolak", "jumlah_log", "jumlah_periode_cuti", "jenis_build"] + KOLOM_BIODATA
+ALASAN_CEK_DEBUG = {ALASAN_DEBUG, ALASAN_DIKECUALIKAN}
+
+
+def lembar_cek_debug(logs, users, ditolak, token, mulai, minggu):
+    """--sertakan-debug: profil debug & akun dikecualikan apa adanya (bentuk Biodata/Log_Ibadah/Periode_Cuti),
+    untuk memeriksa bahwa build baru mengirim semua field. TIDAK ikut dataset."""
+    uids = sorted(u for u, a in ditolak.items() if a in ALASAN_CEK_DEBUG and u in users)
+    auth = status_auth_dari_uid({u for u in uids if not users[u].get("status_login")}, token)
+    log_u = [l for l in logs if l.get("user_id") in uids]
+    log_u = isi_sumber_udzur(saring_minggu(log_u, mulai, minggu))
+    periode = {u: [{"_id": i, **f} for i, f in ambil_koleksi(f"users/{u}/periode_cuti", token)] for u in uids}
+    bio = []
+    for u in uids:
+        b = baris_biodata(u, users[u], auth.get(u))
+        b.update(alasan_ditolak=ditolak[u], jumlah_log=sum(1 for l in log_u if l["user_id"] == u),
+                 jumlah_periode_cuti=len(periode[u]), jenis_build=users[u].get("jenis_build"))
+        bio.append(b)
+    return [
+        ("Cek_Debug", KOLOM_CEK_DEBUG, bio),
+        ("Cek_Debug_Log", KOLOM_LOG_IBADAH, [baris_log_ibadah(l) for l in log_u]),
+        ("Cek_Debug_Periode_Cuti", KOLOM_PERIODE_CUTI, baris_periode_cuti(periode, log_u)),
+    ]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keluar", help="folder keluaran (bawaan: ekspor/dataset_<waktu>/ di akar proyek)")
     ap.add_argument("--mulai", type=cek_mulai, help="hari pertama penelitian, YYYY-MM-DD, harus Senin")
     ap.add_argument("--minggu", type=int, default=4,
                     help="jumlah minggu penelitian (bawaan 4; dipakai bila --mulai diisi)")
+    ap.add_argument("--sertakan-debug", action="store_true",
+                    help="KHUSUS pengecekan: profil build debug & akun dikecualikan ditulis ke lembar Cek_Debug "
+                         "(+ Cek_Debug_Log, Cek_Debug_Periode_Cuti). Dataset utama tetap membuangnya.")
     ap.add_argument("--tanpa-aturan-cuti", action="store_true",
                     help="jangan terapkan aturan fiqih kasus batas Mode Cuti (status apa adanya dari aplikasi)")
     args = ap.parse_args()
@@ -936,7 +1015,8 @@ def main():
     periode = {u: [{"_id": i, **f} for i, f in ambil_koleksi(f"users/{u}/periode_cuti", token)] for u in lolos}
     log_aturan, aturan = terapkan_aturan_kasus_batas(
         log_lolos, periode, aktif=TERAPKAN_ATURAN_KASUS_BATAS and not args.tanpa_aturan_cuti)
-    biodata = {u: baris_biodata(u, users[u]) for u in lolos}
+    auth = status_auth_dari_uid({u for u in lolos if not users[u].get("status_login")}, token)
+    biodata = {u: baris_biodata(u, users[u], auth.get(u)) for u in lolos}
     mingguan = fitur_mingguan(log_aturan, biodata, mulai)
     bulanan = ringkasan_bulanan(mingguan, biodata)
     periode_baris = baris_periode_cuti(periode, log_lolos)
@@ -949,6 +1029,8 @@ def main():
         ("Log_Ibadah", KOLOM_LOG_IBADAH, log_baris),
         ("Periode_Cuti", KOLOM_PERIODE_CUTI, periode_baris),
     ]
+    if args.sertakan_debug:
+        lembar += lembar_cek_debug(logs, users, ditolak, token, mulai, minggu)
     for nama, kolom, baris in lembar:
         tulis_tabel_csv(os.path.join(keluar, f"{nama}.csv"), kolom, baris)
     xlsx_sederhana.tulis_xlsx(

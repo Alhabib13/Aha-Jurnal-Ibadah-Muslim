@@ -55,6 +55,25 @@ class SaringTest(unittest.TestCase):
         self.assertEqual(2, log_ditolak[e.ALASAN_TANPA_SETUJU])
         self.assertEqual(1, tanpa_uid)
 
+    def test_status_login_dari_profil_atau_auth(self):
+        lama = dict(SETUJU, rentang_umur="19-25", negara="Indonesia")
+        self.assertEqual(("google", "profil"), e.status_login_efektif(dict(lama, status_login="google")))
+        self.assertEqual(("email", "auth"), e.status_login_efektif(lama, {"status": "email", "ditemukan": True}))
+        # Anonim dari Auth / tidak ditemukan: tidak memenuhi.
+        self.assertIn("akun anonim", e.alasan_tidak_memenuhi(lama, {"status": "anonim", "ditemukan": True}))
+        self.assertIn("akun tidak ada di Auth", e.alasan_tidak_memenuhi(lama, {"status": None, "ditemukan": False}))
+        self.assertEqual([], e.alasan_tidak_memenuhi(lama, {"status": "google", "ditemukan": True}))
+        b = e.baris_biodata("x", lama, {"status": "google", "ditemukan": True})
+        self.assertEqual(("google", "auth", "ya", None), (b["status_login"], b["status_login_sumber"], b["memenuhi_syarat"], b["umur"]))
+        self.assertEqual("google", e.status_auth_dari_providers(["password", "google.com"]))
+        self.assertEqual("anonim", e.status_auth_dari_providers([]))
+
+    def test_rentang_umur_lama_hanya_untuk_kriteria(self):
+        p = dict(SETUJU, negara="Indonesia", status_login="google")
+        self.assertEqual([], e.alasan_tidak_memenuhi(dict(p, rentang_umur="19-25")))
+        self.assertIn("umur tidak diketahui", e.alasan_tidak_memenuhi(dict(p, rentang_umur="15-18")))
+        self.assertIsNone(e.baris_biodata("x", dict(p, rentang_umur="26-35"))["umur"])
+
     def test_profil_debug_dibuang_walau_setuju(self):
         self.assertEqual(e.ALASAN_DEBUG, e.alasan_ditolak("x", dict(SETUJU, jenis_build="debug")))
         self.assertIsNone(e.alasan_ditolak("x", dict(SETUJU, jenis_build="rilis")))
@@ -436,8 +455,9 @@ class BiodataTest(unittest.TestCase):
         self.assertEqual(["akun anonim"], e.alasan_tidak_memenuhi(dict(dasar, status_login="anonim")))
         # Data lama: rentang dewasa dianggap >= 18; tanpa umur & rentang tidak.
         lama = dict(dasar, umur=None, rentang_umur="19-25", status_login=None)
-        self.assertEqual([], e.alasan_tidak_memenuhi(lama))
-        self.assertEqual(["umur tidak diketahui"], e.alasan_tidak_memenuhi(dict(lama, rentang_umur="15-18")))
+        self.assertEqual([], e.alasan_tidak_memenuhi(lama, {"status": "google", "ditemukan": True}))  # Q3: login dari Auth
+        self.assertEqual(["jenis akun tidak diketahui"], e.alasan_tidak_memenuhi(lama))
+        self.assertEqual(["umur tidak diketahui"], e.alasan_tidak_memenuhi(dict(lama, rentang_umur="15-18"), {"status": "google", "ditemukan": True}))
 
     def test_kelompok_umur(self):
         self.assertEqual("muda", e.kelompok_umur(29))
