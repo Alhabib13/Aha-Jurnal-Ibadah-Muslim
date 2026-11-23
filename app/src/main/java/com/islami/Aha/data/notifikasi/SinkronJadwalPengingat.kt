@@ -85,11 +85,16 @@ class SinkronJadwalPengingat @Inject constructor(
                 val koleksi = db.collection(ResearchSchema.COLLECTION_USERS).document(uid)
                     .collection(JadwalPengingat.KOLEKSI)
                 // Baca dari server: dokumen basi harus benar-benar terhapus, bukan ditebak dari cache.
-                val lama = koleksi.get(Source.SERVER).await().documents.map { it.id }.toSet()
-                val baru = entri.associateBy { it.docId }
-                // null = hapus dokumen basi; selain itu = tulis entri.
-                val operasi: List<Pair<String, JadwalPengingat.Entri?>> =
-                    (lama - baru.keys).map { it to null } + baru.map { (id, e) -> id to e }
+                val lama = koleksi.get(Source.SERVER).await().documents.associate { d ->
+                    d.id to JadwalPengingat.Tersimpan(
+                        d.getTimestamp(JadwalPengingat.WAKTU_KIRIM)?.toDate()?.time,
+                        d.getString(JadwalPengingat.JENIS_IBADAH),
+                        d.getString(JadwalPengingat.NAMA_DETAIL),
+                        d.getString(JadwalPengingat.ID_PENGINGAT)
+                    )
+                }
+                // null = hapus dokumen basi; selain itu = tulis entri. Dokumen yang isinya sama dilewati (P4).
+                val operasi = JadwalPengingat.operasi(lama, entri)
                 operasi.chunked(UKURAN_BATCH).forEach { potongan ->
                     val batch = db.batch()
                     potongan.forEach { (id, e) ->

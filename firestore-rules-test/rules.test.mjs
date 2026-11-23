@@ -34,7 +34,8 @@ const anon = () => env.unauthenticatedContext().firestore();
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-aha",
-    firestore: { rules: readFileSync(new URL("../firestore.rules", import.meta.url), "utf8") },
+    // AHA_RULES=<file>: uji aturan lain (mis. yang sedang terpasang di produksi) dengan tes yang sama.
+    firestore: { rules: readFileSync(process.env.AHA_RULES || new URL("../firestore.rules", import.meta.url), "utf8") },
   });
 });
 after(() => env.cleanup());

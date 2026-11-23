@@ -131,6 +131,23 @@ object JadwalPengingat {
         return akhir - sekarangMs < SISA_MINIMUM.toMillis()
     }
 
+    /** Isi dokumen yang sudah ada di server, untuk dibandingkan (P4: tulis hanya yang berubah). */
+    data class Tersimpan(val waktuKirimMs: Long?, val jenisIbadah: String?, val namaDetail: String?, val idPengingat: String?)
+
+    /**
+     * Operasi tulis minimal: (docId, entri) untuk dokumen baru/berubah, (docId, null) untuk dokumen basi yang
+     * dihapus. Dokumen yang isinya sama dilewati. Dulu setiap unggah menulis ulang SEMUA entri.
+     */
+    fun operasi(lama: Map<String, Tersimpan>, baru: List<Entri>): List<Pair<String, Entri?>> {
+        val baruPerId = baru.associateBy { it.docId }
+        val hapus = (lama.keys - baruPerId.keys).sorted().map { it to null }
+        val tulis = baru.filter { e ->
+            val l = lama[e.docId]
+            l == null || l != Tersimpan(e.waktuKirimMs, e.jenisIbadah, e.namaDetail, e.idPengingat)
+        }.map { it.docId to it }
+        return hapus + tulis
+    }
+
     private fun parseJam(teks: String?): LocalTime? {
         val bagian = teks?.trim()?.split(":") ?: return null
         if (bagian.size != 2) return null

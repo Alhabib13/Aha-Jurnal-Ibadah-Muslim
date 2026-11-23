@@ -140,4 +140,30 @@ class JadwalPengingatTest {
         // Jadwal kosong yang sudah terkirim tidak perlu diperpanjang.
         assertFalse(JadwalPengingat.perluUnggah("", "", null, now))
     }
+    @Test
+    fun `operasi - hanya entri baru atau berubah yang ditulis, yang basi dihapus`() {
+        fun e(id: String, ms: Long) = JadwalPengingat.Entri(id, "default_1", ms, "sholat_wajib", "subuh")
+        fun t(ms: Long) = JadwalPengingat.Tersimpan(ms, "sholat_wajib", "subuh", "default_1")
+        val lama = mapOf("a" to t(1), "b" to t(2), "basi" to t(0))
+        val op = JadwalPengingat.operasi(lama, listOf(e("a", 1), e("b", 3), e("c", 4)))
+        org.junit.Assert.assertEquals(listOf("basi" to null, "b" to e("b", 3), "c" to e("c", 4)), op)
+        // Tidak ada yang berubah: tidak ada tulisan.
+        org.junit.Assert.assertEquals(emptyList<Pair<String, JadwalPengingat.Entri?>>(), JadwalPengingat.operasi(mapOf("a" to t(1)), listOf(e("a", 1))))
+    }
+
+    @Test
+    fun `perkiraan tulisan per minggu - 7 pengingat, diperpanjang harian`() {
+        // Hari 0 diunggah penuh (49), lalu tiap hari: 1 entri hari baru per pengingat + entri kemarin dihapus.
+        val zona = java.time.ZoneId.of("Asia/Jakarta")
+        val sumber = (1..7).map { JadwalPengingat.Sumber("default_$it", "sholat_wajib", "subuh", java.time.LocalTime.of(4, it)) }
+        var lama = emptyMap<String, JadwalPengingat.Tersimpan>()
+        var total = 0
+        for (hari in 0..6) {
+            val baru = JadwalPengingat.susun(sumber, java.time.ZonedDateTime.of(2026, 11, 24 + hari, 12, 0, 0, 0, zona))
+            total += JadwalPengingat.operasi(lama, baru).size
+            lama = baru.associate { it.docId to JadwalPengingat.Tersimpan(it.waktuKirimMs, it.jenisIbadah, it.namaDetail, it.idPengingat) }
+        }
+        // Dulu: 49 tulisan setiap unggah (7 x 49 = 343 bila diunggah harian). Sekarang: 49 + 6 x (7 + 7) = 133.
+        org.junit.Assert.assertEquals(49 + 6 * 14, total)
+    }
 }
