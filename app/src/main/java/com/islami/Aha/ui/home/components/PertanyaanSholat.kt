@@ -110,39 +110,47 @@ internal fun PilihanPenuh(label: String, onClick: () -> Unit) {
  * Cara sholat di kartu yang sudah dicentang. Nilai bawaan (pilihan terakhir) sudah tersimpan saat
  * mencentang; mengetuk pilihan lain langsung menggantinya.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun PilihCaraSholat(cara: String?, onPilih: (String) -> Unit) {
-    // Segmen penuh lebar dengan ikon; yang terpilih berlatar hijau lembut + teks hijau.
+    // Pil kecil bergaya centang (seperti tombol dzikir setelah sholat); tepat satu yang terpilih.
     val hijau = Color(0xFF14A87D)
-    val bentuk = RoundedCornerShape(12.dp)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .padding(top = 8.dp)
-            .fillMaxWidth()
-            .clip(bentuk)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-            .padding(3.dp)
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(top = 6.dp)
     ) {
         LABEL_CARA_SHOLAT.forEach { (kode, label) ->
             val dipilih = kode == cara
             val warna = if (dipilih) hijau.teks() else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (dipilih) hijau.copy(alpha = 0.16f) else Color.Transparent)
-                    .then(if (dipilih) Modifier.border(1.dp, hijau.copy(alpha = 0.55f), RoundedCornerShape(10.dp)) else Modifier)
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .then(
+                        if (dipilih) Modifier.background(hijau.copy(alpha = 0.14f))
+                        else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    )
                     .selectable(selected = dipilih, role = Role.RadioButton) { if (!dipilih) onPilih(kode) }
-                    .padding(vertical = 6.dp, horizontal = 2.dp)
+                    .padding(start = 5.dp, end = 10.dp)
             ) {
-                Icon(ikonCaraSholat(kode), contentDescription = null, tint = warna, modifier = Modifier.size(16.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (dipilih) Modifier.background(hijau)
+                            else Modifier.border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        )
+                ) {
+                    if (dipilih) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                }
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    label.replace("Jamaah di ", "Jamaah\n"), fontSize = 10.sp, lineHeight = 12.sp,
-                    fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Medium, color = warna,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    label.replace("Jamaah di ", "Jamaah "), fontSize = 11.sp,
+                    fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Medium, color = warna
                 )
             }
         }
