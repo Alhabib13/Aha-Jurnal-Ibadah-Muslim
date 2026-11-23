@@ -39,4 +39,14 @@ class PopUpDataPenelitianTest {
         assertTrue(ResearchLogRepository.akunBoleh(Profil.LOGIN_ANONIM, anonimBoleh = true))   // debug
         assertFalse(ResearchLogRepository.akunBoleh(null, anonimBoleh = true))
     }
+    @Test
+    fun `teks pop-up hanya menyebut data yang kosong`() {
+        val k = HomeViewModel.dataPenelitianKosong(22, com.islami.Aha.util.StatusAktivitas.entries.first(), null)
+        org.junit.Assert.assertEquals(listOf("kab/kota"), k)
+        org.junit.Assert.assertEquals("kab/kota", com.islami.Aha.ui.home.components.teksDataKosong(k))
+        org.junit.Assert.assertEquals("umur dan kab/kota", com.islami.Aha.ui.home.components.teksDataKosong(
+            HomeViewModel.dataPenelitianKosong(null, com.islami.Aha.util.StatusAktivitas.entries.first(), "")))
+        org.junit.Assert.assertEquals("umur, kesibukan, dan kab/kota", com.islami.Aha.ui.home.components.teksDataKosong(
+            HomeViewModel.dataPenelitianKosong(null, null, null)))
+    }
 }

@@ -207,4 +207,32 @@ class KartuSholatPaket1Test {
         assertEquals(0, dzikir.leburDzikirSetelahSholat())
         assertFalse(dzikir.katalogPilihan.any { it.slug == ResearchSchema.Detail.DZIKIR_BADA_SHOLAT })
     }
+    /** R6.2: alasan tertinggal tersimpan untuk kelima sholat, lewat Tertinggal maupun qadha (hari kemarin = terbuka). */
+    @Test
+    fun alasanTertinggal_limaWaktu_tertinggalDanQadha() = runBlocking {
+        for (n in listOf("Subuh", "Dzuhur", "Ashar", "Maghrib")) {
+            db.habitDao().insertHabit(Habit(name = "Sholat $n", category = "Sholat Fardhu", icon = "", description = ""))
+        }
+        val semua = db.habitDao().getFardhuHabits()
+        assertEquals(5, semua.size)
+        val tgl = kemarin.toString()
+        val besokLusa = kemarin.minusDays(1).toString() // dua hari lalu
+        for (h in semua) {
+            // Tertinggal lalu alasan.
+            assertTrue(h.name, repo.markTertinggal(h.id, tgl, ResearchSchema.Sumber.BUKA_APLIKASI))
+            assertTrue(h.name, repo.setAlasanTertinggal(h.id, tgl, AlasanTertinggal.KETIDURAN))
+            // Qadha dengan alasan (hari lain).
+            assertNotNull(h.name, repo.setCompleted(h.id, true, dateKey = besokLusa, jawabanTerlambat = KeteranganWaktu.QADHA,
+                alasanQadha = AlasanTertinggal.SIBUK_BEKERJA_KULIAH))
+        }
+        val rows = db.researchLogDao().getAll()
+        for (d in listOf("subuh", "dzuhur", "ashar", "maghrib", "isya")) {
+            val t = rows.single { it.namaDetail == d && it.tanggal == tgl }
+            assertEquals(d, ResearchSchema.Status.TIDAK, t.status)
+            assertEquals(d, AlasanTertinggal.KETIDURAN, t.alasanTertinggal)
+            val q = rows.single { it.namaDetail == d && it.tanggal == besokLusa }
+            assertEquals(d, KeteranganWaktu.QADHA, q.keteranganWaktu)
+            assertEquals(d, AlasanTertinggal.SIBUK_BEKERJA_KULIAH, q.alasanTertinggal)
+        }
+    }
 }

@@ -287,6 +287,7 @@ fun HomeScreen(
             androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.popUpDataDitampilkan() }
             com.islami.Aha.ui.home.components.PopUpDataPenelitian(
                 anonim = uiState.popUpAnonim,
+                kosong = uiState.popUpKosong.ifEmpty { listOf("umur", "kesibukan", "kab/kota") },
                 onLengkapi = { viewModel.tutupPopUpData(); onLengkapiProfil() },
                 onNanti = viewModel::tutupPopUpData,
                 onTautkan = { viewModel.tutupPopUpData(); onNavigateToLogin() }
@@ -663,7 +664,7 @@ fun HomeScreenContent(
                 }
             }
 
-            if (uiState.perluTautkanAkun) {
+            if (uiState.perluTautkanAkun || uiState.anonimBelumTerkirim) {
                 item { com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun) }
             }
 

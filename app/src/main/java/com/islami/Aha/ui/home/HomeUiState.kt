@@ -187,6 +187,10 @@ data class HomeUiState(
     val popUpDataPenelitian: Boolean = false,
     /** Q2: akun anonim: pop-up yang sama mengajak menautkan akun Google. */
     val popUpAnonim: Boolean = false,
+    /** R6.1: data yang kosong ("umur", "kesibukan", "kab/kota"), untuk teks pop-up. */
+    val popUpKosong: List<String> = emptyList(),
+    /** R2: anonim yang sudah setuju penelitian (rilis: catatannya belum terkirim). */
+    val anonimBelumTerkirim: Boolean = false,
     /** Q4: habit bawaan yang tanggal pencatatannya malam sebelumnya (Tarawih 00.00-Subuh): id -> tanggal. */
     val tanggalDefault: Map<Int, String> = emptyMap(),
     /** Q4: id habit di [tanggalDefault] yang sudah dicatat untuk malam itu. */

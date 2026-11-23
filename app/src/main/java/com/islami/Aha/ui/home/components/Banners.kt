@@ -201,8 +201,12 @@ fun AjakanPenelitianSheet(jenis: com.islami.Aha.ui.home.AjakanPenelitian, onAksi
  * Paket 3: ikut penelitian tanpa akun Google/email (tamu / anonim). Catatannya menunggu di HP sampai
  * akun ditautkan (login Google / daftar email menautkan akun anonim, UID tetap).
  */
+/** R2: peringatan untuk akun anonim yang sudah setuju penelitian (Beranda & Privasi & Data). */
+const val TEKS_ANONIM_BELUM_TERKIRIM = "Catatanmu belum terkirim ke penelitian. Tautkan akun Google atau email agar tetap tercatat."
+
 @Composable
 fun TautkanAkunBanner(onTautkan: () -> Unit) {
+    // R2: tetap tampil selama akun anonim yang sudah setuju belum ditautkan (tanpa tombol tutup).
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -218,7 +222,7 @@ fun TautkanAkunBanner(onTautkan: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "Penelitian hanya untuk akun Google atau email. Catatanmu tetap di HP dan dikirim setelah akun ditautkan.",
+                TEKS_ANONIM_BELUM_TERKIRIM,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

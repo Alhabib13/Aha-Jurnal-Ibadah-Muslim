@@ -273,7 +273,8 @@ fun AhaNavHost(
         composable(Screen.PrivacyData.route) {
             com.islami.Aha.ui.settings.PrivacyDataScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onPilihDomisili = { bukaLayar(navController, Screen.PilihDomisili) }
+                onPilihDomisili = { bukaLayar(navController, Screen.PilihDomisili) },
+                onTautkanAkun = { navController.navigate(Screen.Login.route) }
             )
         }
 

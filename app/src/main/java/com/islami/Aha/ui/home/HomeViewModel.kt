@@ -102,6 +102,15 @@ class HomeViewModel @Inject constructor(
                 (setujuPenelitian == true && (genderKosong || umur == null || status == null))
             )
 
+        /**
+         * R6.2: "Apa yang membuat ... tertinggal?" ditanyakan untuk SEMUA sholat wajib (Subuh, Dzuhur/Jumat, Ashar,
+         * Maghrib, Isya), baik sesudah tombol Tertinggal maupun sesudah menjawab qadha ([perlu] = true).
+         */
+        fun pertanyaanAlasan(habit: Habit, detail: String?, perlu: Boolean): PertanyaanSholat? =
+            if (perlu && detail != null && com.islami.Aha.data.jadwal.JendelaSholat.terkaitSholat(detail) != null) {
+                PertanyaanSholat.Alasan(habit)
+            } else null
+
         /** Q2: pop-up "Lengkapi data penelitian": paling banyak [POPUP_DATA_MAKS] kali, jeda [POPUP_DATA_JEDA_HARI] hari. */
         const val POPUP_DATA_MAKS = 3
         const val POPUP_DATA_JEDA_HARI = 3L
@@ -112,6 +121,10 @@ class HomeViewModel @Inject constructor(
          * Q2: peserta yang sudah setuju (biasanya dari versi lama) tetapi umur atau domisili kab/kota masih kosong.
          * Tampil pertama kali langsung; setelah "Nanti" paling cepat 3 hari lagi; paling banyak 3 kali.
          */
+        /** R6.1: nama data penelitian yang masih kosong, urut seperti di layar. */
+        fun dataPenelitianKosong(umur: Int?, status: com.islami.Aha.util.StatusAktivitas?, kabkota: String?): List<String> =
+            listOfNotNull("umur".takeIf { umur == null }, "kesibukan".takeIf { status == null }, "kab/kota".takeIf { kabkota.isNullOrBlank() })
+
         fun perluPopUpDataPenelitian(
             setuju: Boolean?,
             umur: Int?,
@@ -910,7 +923,7 @@ class HomeViewModel @Inject constructor(
     /** Paket 1: jawaban "Kapan kamu sholat ...?" (dicatat_terlambat / qadha). Qadha lanjut ke pertanyaan alasan. */
     fun jawabSholatTerlambat(habit: Habit, jawaban: String) {
         val qadha = jawaban == com.islami.Aha.data.research.ResearchSchema.KeteranganWaktu.QADHA
-        _uiState.update { it.copy(pertanyaanSholat = if (qadha) PertanyaanSholat.Alasan(habit) else null) }
+        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, _uiState.value.detailSholat(habit), qadha)) }
         centangSholat(habit, jawabanTerlambat = jawaban)
     }
 
@@ -988,7 +1001,7 @@ class HomeViewModel @Inject constructor(
             if (!ok) return@launch
             com.islami.Aha.util.TertinggalStore.tandai(context, habit.id)
             showSnackbar("${habit.name.removePrefix("Sholat ")} ditandai tertinggal")
-            _uiState.update { it.copy(pertanyaanSholat = PertanyaanSholat.Alasan(habit)) }
+            _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, it.detailSholat(habit), true)) }
         }
     }
 
@@ -1260,6 +1273,12 @@ class HomeViewModel @Inject constructor(
                     System.currentTimeMillis()
                 ),
                 popUpAnonim = researchLogRepository.statusLogin() == com.islami.Aha.data.research.ResearchSchema.Profil.LOGIN_ANONIM,
+                popUpKosong = dataPenelitianKosong(
+                    UserPreferencesManager.umur.value, UserPreferencesManager.statusAktivitas.value,
+                    researchLogRepository.domisili.baca()?.kabkota
+                ),
+                anonimBelumTerkirim = setuju == true &&
+                    researchLogRepository.statusLogin() == com.islami.Aha.data.research.ResearchSchema.Profil.LOGIN_ANONIM,
                 ajakanPenelitian = ajakan,
                 tampilKartuIkut = ajakan == AjakanPenelitian.IKUT &&
                     hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),

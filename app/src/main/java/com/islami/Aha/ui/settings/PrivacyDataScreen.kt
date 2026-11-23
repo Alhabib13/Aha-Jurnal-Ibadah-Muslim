@@ -243,6 +243,8 @@ fun PrivacyDataScreen(
     onNavigateBack: () -> Unit,
     /** Domisili manual (izin lokasi ditolak): buka layar pemilih. */
     onPilihDomisili: () -> Unit = {},
+    /** R2: anonim yang sudah setuju: langsung ke alur tautkan akun. */
+    onTautkanAkun: () -> Unit = {},
     viewModel: PrivacyDataViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -276,6 +278,10 @@ fun PrivacyDataScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
+            // R2: tetap terlihat selama akun anonim yang sudah setuju belum ditautkan.
+            if (uiState.isAnonim && uiState.ikutPenelitian) {
+                com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun)
+            }
             Kelompok("Penelitian") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
