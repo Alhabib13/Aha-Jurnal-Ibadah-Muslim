@@ -102,6 +102,27 @@ class HomeViewModel @Inject constructor(
                 (setujuPenelitian == true && (genderKosong || umur == null || status == null))
             )
 
+        /** Q2: pop-up "Lengkapi data penelitian": paling banyak [POPUP_DATA_MAKS] kali, jeda [POPUP_DATA_JEDA_HARI] hari. */
+        const val POPUP_DATA_MAKS = 3
+        const val POPUP_DATA_JEDA_HARI = 3L
+        private const val KEY_POPUP_DATA_JUMLAH = "popup_data_penelitian_jumlah"
+        private const val KEY_POPUP_DATA_TERAKHIR = "popup_data_penelitian_terakhir_ms"
+
+        /**
+         * Q2: peserta yang sudah setuju (biasanya dari versi lama) tetapi umur atau domisili kab/kota masih kosong.
+         * Tampil pertama kali langsung; setelah "Nanti" paling cepat 3 hari lagi; paling banyak 3 kali.
+         */
+        fun perluPopUpDataPenelitian(
+            setuju: Boolean?,
+            umur: Int?,
+            domisiliKabkota: String?,
+            jumlahTampil: Int,
+            terakhirTampilMs: Long,
+            nowMs: Long
+        ): Boolean = setuju == true && (umur == null || domisiliKabkota.isNullOrBlank()) &&
+            jumlahTampil < POPUP_DATA_MAKS &&
+            (jumlahTampil == 0 || nowMs - terakhirTampilMs >= POPUP_DATA_JEDA_HARI * 24 * 60 * 60 * 1000)
+
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_LENGKAPI_PROFIL_DITUNDA = "lengkapi_profil_ditunda_sampai"
@@ -169,6 +190,8 @@ class HomeViewModel @Inject constructor(
     // Dideklarasikan SEBELUM init: init memanggil refreshLocation(), yang bisa langsung memakai jadwal
     // tersimpan (properti yang dideklarasikan sesudah init masih null saat itu -> NPE).
     private val jadwalTersimpan by lazy { com.islami.Aha.data.jadwal.JadwalSholatTersimpan(sharedPreferences) }
+    /** Q4: habit bawaan yang dicatat untuk malam sebelumnya (diisi hitungKunciKartu). Sebelum init: lihat atas. */
+    private val tanggalDefaultBaru = mutableMapOf<Int, String>()
 
     init {
         featureConfigRepository.refresh()
@@ -681,24 +704,41 @@ class HomeViewModel @Inject constructor(
             it.copy(
                 jendelaSholat = sholat, jendelaDzikirSetelah = dzikir, nowMs = now,
                 kunciKartu = kunci, tanggalSunnah = tanggalSunnah, jadwalPerkiraan = perkiraan,
+                tanggalDefault = tanggalDefaultBaru.toMap(),
+                selesaiMalam = it.selesaiMalam.filter { id -> id in tanggalDefaultBaru }.toSet(),
                 tawarkanPilihKota = perkiraan && !sharedPreferences.getBoolean(KEY_PILIH_KOTA_DITAWARKAN, false)
             )
         }
+        muatSelesaiMalam(tanggalDefaultBaru.toMap())
     }
 
     /**
      * P1: kartu yang jendela waktunya belum terbuka (kunci -> saat terbuka) dan tanggal pencatatan sunnah
      * yang bukan hari ini. Aturannya di [com.islami.Aha.data.jadwal.JendelaIbadah]; repository juga menolak.
      */
+
+    /** Q4: status catatan malam sebelumnya untuk kartu di [HomeUiState.tanggalDefault] (dibaca dari Room). */
+    private fun muatSelesaiMalam(tanggal: Map<Int, String>) {
+        if (tanggal.isEmpty()) return
+        launchSafely("muatSelesaiMalam") {
+            val selesai = tanggal.filter { (id, t) -> defaultHabitCompletion.isCompletedOn(id, t) }.keys
+            _uiState.update { it.copy(selesaiMalam = selesai) }
+        }
+    }
+
     private fun hitungKunciKartu(s: HomeUiState, today: String, now: Long): Pair<Map<String, Long>, Map<String, String>> {
         val kunci = mutableMapOf<String, Long>()
         val tanggalSunnah = mutableMapOf<String, String>()
+        tanggalDefaultBaru.clear()
         fun catat(k: String, slot: com.islami.Aha.data.research.IbadahSlot?, tanggal: String) {
             val st = researchLogRepository.kunciWaktu(slot, tanggal, now)
             if (st is com.islami.Aha.data.jadwal.JendelaIbadah.Status.Terkunci) st.bukaMs?.let { kunci[k] = it }
         }
         s.allHabits.forEach { h ->
-            catat("default_${h.id}", com.islami.Aha.data.research.ResearchMapping.fromDefaultHabit(h.name, h.category), today)
+            val slot = com.islami.Aha.data.research.ResearchMapping.fromDefaultHabit(h.name, h.category)
+            val tanggal = researchLogRepository.tanggalPencatatan(slot, now)
+            if (tanggal != today) tanggalDefaultBaru[h.id] = tanggal
+            catat("default_${h.id}", slot, tanggal)
         }
         s.sunnahHabits.forEach { h ->
             val slot = com.islami.Aha.data.research.ResearchMapping.fromSunnahHabit(h.name, h.category.name)
@@ -900,7 +940,10 @@ class HomeViewModel @Inject constructor(
 
     private fun centangSholat(habit: Habit, jawabanTerlambat: String?) {
         viewModelScope.launch {
-            val willComplete = !habit.isCompleted
+            // Q4: Tarawih 00.00-Subuh dicatat untuk malam sebelumnya (seperti Tahajud/Witir).
+            val tanggal = _uiState.value.tanggalDefault[habit.id] ?: DateUtils.getTodayKey()
+            val willComplete = if (habit.id in _uiState.value.tanggalDefault) !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
+            else !habit.isCompleted
             // Jalur yang sama dengan tombol "Sudah" di notifikasi (DefaultHabitCompletionRepository).
             val sumber = if (willComplete) {
                 com.islami.Aha.util.NotifikasiSesi.sumberUntuk(
@@ -911,12 +954,16 @@ class HomeViewModel @Inject constructor(
             }
             val hasil = defaultHabitCompletion.setCompleted(
                 habit.id, willComplete, sumber,
+                dateKey = tanggal,
                 jawabanTerlambat = jawabanTerlambat,
                 caraSholat = if (willComplete) researchLogRepository.caraSholatTerakhir() else null,
                 // Ajakan tampil begitu tersimpan di HP, tidak menunggu sinkronisasi.
                 onTersimpanLokal = { if (willComplete) setelahMencentang() }
             ) ?: return@launch
             if (willComplete) com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
+            if (habit.id in _uiState.value.tanggalDefault) _uiState.update {
+                it.copy(selesaiMalam = if (willComplete) it.selesaiMalam + habit.id else it.selesaiMalam - habit.id)
+            }
             val syncStatus = hasil.syncStatus
             if (syncStatus.hasIssue) {
                 showSyncNotice(syncStatus.userMessage ?: DEFAULT_OFFLINE_NOTICE)
@@ -1207,6 +1254,12 @@ class HomeViewModel @Inject constructor(
                 usiaLengkap = UserPreferencesManager.umur.value != null &&
                     UserPreferencesManager.statusAktivitas.value != null,
                 perluTautkanAkun = setuju == true && !researchLogRepository.akunBolehIkutPenelitian(),
+                popUpDataPenelitian = it.popUpDataPenelitian || perluPopUpDataPenelitian(
+                    setuju, UserPreferencesManager.umur.value, researchLogRepository.domisili.baca()?.kabkota,
+                    sharedPreferences.getInt(KEY_POPUP_DATA_JUMLAH, 0), sharedPreferences.getLong(KEY_POPUP_DATA_TERAKHIR, 0L),
+                    System.currentTimeMillis()
+                ),
+                popUpAnonim = researchLogRepository.statusLogin() == com.islami.Aha.data.research.ResearchSchema.Profil.LOGIN_ANONIM,
                 ajakanPenelitian = ajakan,
                 tampilKartuIkut = ajakan == AjakanPenelitian.IKUT &&
                     hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),
@@ -1289,6 +1342,20 @@ class HomeViewModel @Inject constructor(
             frequencyLabel = entri.frekuensiHabit
         )
     }
+
+    /** Q2: pop-up "Lengkapi data penelitian" tampil: dihitung sekali per tampil (maksimal 3 kali). */
+    fun popUpDataDitampilkan() {
+        sharedPreferences.edit()
+            .putInt(KEY_POPUP_DATA_JUMLAH, sharedPreferences.getInt(KEY_POPUP_DATA_JUMLAH, 0) + 1)
+            .putLong(KEY_POPUP_DATA_TERAKHIR, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Q2: pop-up ditutup ("Lengkapi", "Nanti", atau "Tautkan akun"). */
+    fun tutupPopUpData() = _uiState.update { it.copy(popUpDataPenelitian = false) }
+
+    /** Q2: domisili kab/kota belum ada (layar Lengkapi profil menambah langkah domisili). */
+    fun domisiliKosong(): Boolean = researchLogRepository.domisili.baca()?.kabkota.isNullOrBlank()
 
     /** "Nanti": kartu disembunyikan 7 hari. */
     fun tundaLengkapiProfil() {

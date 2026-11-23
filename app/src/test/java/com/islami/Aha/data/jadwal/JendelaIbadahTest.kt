@@ -60,7 +60,7 @@ class JendelaIbadahTest {
 
     @Test
     fun `tahajud dan witir - adzan Isya, dan 00_00 sampai Subuh ikut malam sebelumnya`() {
-        for (d in listOf(Detail.TAHAJUD, Detail.WITIR)) {
+        for (d in listOf(Detail.TAHAJUD, Detail.WITIR, Detail.TARAWIH)) {
             assertEquals(ms(tgl, "18:49"), terkunciSampai(st(Jenis.SHOLAT_SUNNAH, d, "18:48")))
             assertEquals(Status.Terbuka, st(Jenis.SHOLAT_SUNNAH, d, "18:49"))
             // 02.00 tanggal 25: dicatat untuk malam tanggal 24, dan jendela malam itu terbuka.
@@ -82,7 +82,7 @@ class JendelaIbadahTest {
     fun `tidak dikunci waktu - tilawah, iqro, buatan pengguna, dan kartu di luar daftar`() {
         for ((jenis, detail) in listOf(
             Jenis.TILAWAH to Detail.BACAAN_HARIAN, Jenis.TILAWAH to Detail.HAFALAN, Jenis.TILAWAH to Detail.MURAJAAH,
-            Jenis.IQRO to null, Jenis.SHOLAT_SUNNAH to Detail.SUNNAH_LAINNYA, Jenis.SHOLAT_SUNNAH to Detail.TARAWIH,
+            Jenis.IQRO to null, Jenis.SHOLAT_SUNNAH to Detail.SUNNAH_LAINNYA,
             Jenis.SHOLAT_SUNNAH to Detail.TAUBAT, Jenis.SHOLAT_SUNNAH to Detail.ISTIKHARAH, Jenis.QADHA_SHOLAT to null,
             Jenis.DZIKIR to Detail.ISTIGHFAR, Jenis.DZIKIR to Detail.DZIKIR_SEBELUM_TIDUR, Jenis.DZIKIR to Detail.DZIKIR_BADA_SHOLAT,
             null to null

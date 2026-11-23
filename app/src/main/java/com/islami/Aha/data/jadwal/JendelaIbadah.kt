@@ -30,14 +30,14 @@ object JendelaIbadah {
         DHUHA,
         /** Adzan Ashar: dzikir petang. */
         ADZAN_ASHAR,
-        /** Adzan Isya tanggal itu sampai Subuh besok: tahajud, witir. Lihat [tanggalPencatatan]. */
+        /** Adzan Isya tanggal itu sampai Subuh besok: tahajud, witir, tarawih. Lihat [tanggalPencatatan]. */
         ADZAN_ISYA,
         /** Tidak dikunci waktu; hanya tanggal mendatang yang dikunci. */
         HANYA_TANGGAL_MENDATANG
     }
 
     /**
-     * Aturan per jenis_ibadah / nama_detail. Yang tidak disebut (tarawih, taubat, istikharah, qadha sholat,
+     * Aturan per jenis_ibadah / nama_detail. Yang tidak disebut (taubat, istikharah, qadha sholat,
      * sholat/puasa buatan pengguna di luar preset, dzikir selain pagi/petang, tilawah, iqro) =
      * [Pembuka.HANYA_TANGGAL_MENDATANG]. Puasa buatan pengguna (sunnah_lainnya) tetap puasa: Subuh.
      */
@@ -47,7 +47,7 @@ object JendelaIbadah {
         ResearchSchema.Jenis.SHOLAT_SUNNAH -> when (detail) {
             ResearchSchema.Detail.DHUHA -> Pembuka.DHUHA
             ResearchSchema.Detail.RAWATIB -> Pembuka.ADZAN_SUBUH
-            ResearchSchema.Detail.TAHAJUD, ResearchSchema.Detail.WITIR -> Pembuka.ADZAN_ISYA
+            ResearchSchema.Detail.TAHAJUD, ResearchSchema.Detail.WITIR, ResearchSchema.Detail.TARAWIH -> Pembuka.ADZAN_ISYA
             else -> Pembuka.HANYA_TANGGAL_MENDATANG
         }
         ResearchSchema.Jenis.DZIKIR -> when (detail) {

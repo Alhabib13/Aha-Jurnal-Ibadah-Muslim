@@ -115,6 +115,13 @@ class ResearchLogRepository @Inject constructor(
             ResearchMapping.fromDefaultHabit(name, category)?.let { SlotRef(it, null) }
 
         /** Habit sunnah (tabel `user_habits`); id habit jadi id lokal bila dibutuhkan. */
+        /** Q1.5: lihat [akunBolehIkutPenelitian]. Rilis selalu false. */
+        val ANONIM_BOLEH_DI_DEBUG: Boolean = com.islami.Aha.BuildConfig.DEBUG
+
+        fun akunBoleh(statusLogin: String?, anonimBoleh: Boolean): Boolean =
+            statusLogin == ResearchSchema.Profil.LOGIN_GOOGLE || statusLogin == ResearchSchema.Profil.LOGIN_EMAIL ||
+                (anonimBoleh && statusLogin == ResearchSchema.Profil.LOGIN_ANONIM)
+
         fun slotForSunnahHabit(id: String, name: String, category: String): SlotRef? =
             ResearchMapping.fromSunnahHabit(name, category)?.let { slot ->
                 val needsId = ResearchSchema.butuhIdLokal(slot.jenisIbadah, slot.namaDetail)
@@ -1169,10 +1176,12 @@ class ResearchLogRepository @Inject constructor(
         return ResearchSchema.Profil.statusLogin(user.isAnonymous, user.providerData.map { it.providerId })
     }
 
-    /** Paket 3: ikut penelitian hanya untuk akun Google/email (bukan anonim, bukan tamu tanpa akun). */
-    fun akunBolehIkutPenelitian(): Boolean = statusLogin().let {
-        it == ResearchSchema.Profil.LOGIN_GOOGLE || it == ResearchSchema.Profil.LOGIN_EMAIL
-    }
+    /**
+     * Paket 3: ikut penelitian hanya untuk akun Google/email (bukan anonim, bukan tamu tanpa akun).
+     * Build DEBUG: akun anonim juga boleh, supaya alur dan unggahan bisa diuji tanpa akun pribadi; profilnya
+     * bertanda jenis_build = debug dan selalu dibuang skrip ekspor ([ANONIM_BOLEH_DI_DEBUG]).
+     */
+    fun akunBolehIkutPenelitian(): Boolean = akunBoleh(statusLogin(), ANONIM_BOLEH_DI_DEBUG)
 
     /** Paket 3: umur >= 18 (pengguna lama tanpa umur: dari rentangnya). */
     fun umurBolehIkutPenelitian(): Boolean =

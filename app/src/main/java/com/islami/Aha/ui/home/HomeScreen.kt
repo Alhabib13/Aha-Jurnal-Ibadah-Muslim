@@ -283,6 +283,16 @@ fun HomeScreen(
             onLewatiPilihKota = viewModel::tutupTawaranPilihKota
         )
 
+        if (uiState.popUpDataPenelitian) {
+            androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.popUpDataDitampilkan() }
+            com.islami.Aha.ui.home.components.PopUpDataPenelitian(
+                anonim = uiState.popUpAnonim,
+                onLengkapi = { viewModel.tutupPopUpData(); onLengkapiProfil() },
+                onNanti = viewModel::tutupPopUpData,
+                onTautkan = { viewModel.tutupPopUpData(); onNavigateToLogin() }
+            )
+        }
+
         if (uiState.showKhatamDialog) {
             KhatamDialog(onDismiss = viewModel::dismissKhatamDialog)
         }
@@ -763,15 +773,16 @@ fun HomeScreenContent(
                         } else {
                             null
                         },
-                        tarawihHabit = if (
+                        tarawihHabit = (if (
                             uiState.selectedMainCategory == CATEGORY_SHOLAT &&
                             selectedSubCategory == CATEGORY_SHOLAT_TARAWIH
                         ) {
                             uiState.ramadanTarawihHabit
                         } else {
                             null
-                        },
+                        })?.let(uiState::tampilanDefault),
                         onToggleHabitCompletion = onToggleHabitCompletion,
+                        terbukaPukul = { h -> uiState.terbukaPukul(h) },
                         onToggleHabitReminder = onToggleHabitReminder,
                         currentTime = uiState.currentTime,
                         puasaTertinggal = uiState.ramadanPuasaHabit?.let { uiState.tertinggal(it) } == true,
@@ -789,7 +800,8 @@ fun HomeScreenContent(
                 }
             } else {
                 // Seed habits (from Room DB)
-                items(uiState.filteredHabits, key = { it.id }) { habit ->
+                items(uiState.filteredHabits, key = { it.id }) { asliHabit ->
+                    val habit = uiState.tampilanDefault(asliHabit)
                     HomeHabitItem(
                         habit = habit,
                         onCheckedChange = { onToggleHabitCompletion(habit) },

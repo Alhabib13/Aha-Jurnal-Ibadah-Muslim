@@ -182,8 +182,19 @@ data class HomeUiState(
     /** P2.1: jadwal hari ini perkiraan dari zona waktu HP (tanpa lokasi & kota): tampilkan banner. */
     val jadwalPerkiraan: Boolean = false,
     /** P2.1: tawarkan "Pilih kota untuk jadwal sholat" (sekali). */
-    val tawarkanPilihKota: Boolean = false
+    val tawarkanPilihKota: Boolean = false,
+    /** Q2: pop-up "Lengkapi data penelitian" (peserta lama tanpa umur/domisili). */
+    val popUpDataPenelitian: Boolean = false,
+    /** Q2: akun anonim: pop-up yang sama mengajak menautkan akun Google. */
+    val popUpAnonim: Boolean = false,
+    /** Q4: habit bawaan yang tanggal pencatatannya malam sebelumnya (Tarawih 00.00-Subuh): id -> tanggal. */
+    val tanggalDefault: Map<Int, String> = emptyMap(),
+    /** Q4: id habit di [tanggalDefault] yang sudah dicatat untuk malam itu. */
+    val selesaiMalam: Set<Int> = emptySet()
 ) {
+    /** Kartu habit bawaan sesuai tanggal pencatatannya (Tarawih sebelum Subuh = catatan malam sebelumnya). */
+    fun tampilanDefault(h: Habit): Habit = if (h.id in tanggalDefault) h.copy(isCompleted = h.id in selesaiMalam) else h
+
     /** P1: "HH.MM" kartu [kunci] terbuka; null = tidak terkunci. */
     fun terbukaPukul(kunci: String): String? =
         kunciKartu[kunci]?.let { com.islami.Aha.data.jadwal.JendelaIbadah.jamTampil(it, java.time.ZoneId.systemDefault()) }

@@ -39,6 +39,8 @@ fun RamadanUnifiedHabitCard(
     puasaHabit: Habit?,
     tarawihHabit: Habit?,
     onToggleHabitCompletion: (Habit) -> Unit,
+    /** Q4: "HH.MM" kartu terbuka (P1); null = terbuka. */
+    terbukaPukul: (Habit) -> String? = { null },
     onToggleHabitReminder: (Habit) -> Unit,
     currentTime: String = "",
     /** Puasa Ramadan yang ditandai Tertinggal hari ini. */
@@ -86,7 +88,8 @@ fun RamadanUnifiedHabitCard(
                     },
                     onToggleHabitCompletion = { onToggleHabitCompletion(habit) },
                     onToggleHabitReminder = { onToggleHabitReminder(habit) },
-                    tertinggal = puasaTertinggal && habit.category == CATEGORY_PUASA_WAJIB
+                    tertinggal = puasaTertinggal && habit.category == CATEGORY_PUASA_WAJIB,
+                    terbukaPukul = if (habit.isCompleted) null else terbukaPukul(habit)
                 )
                 // Tombol Tertinggal hanya untuk puasa (Tarawih = sunnah bawaan, bukan buatan pengguna).
                 if (habit.category == CATEGORY_PUASA_WAJIB) {
@@ -117,7 +120,8 @@ private fun RamadanUnifiedHabitRow(
     displayName: String,
     onToggleHabitCompletion: () -> Unit,
     onToggleHabitReminder: () -> Unit,
-    tertinggal: Boolean = false
+    tertinggal: Boolean = false,
+    terbukaPukul: String? = null
 ) {
     val context = LocalContext.current
     val completionStateDescription = if (habit.isCompleted) {
@@ -167,6 +171,7 @@ private fun RamadanUnifiedHabitRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (terbukaPukul != null) TeksTerbukaPukul(terbukaPukul)
         }
 
         IconButton(
@@ -207,7 +212,15 @@ private fun RamadanUnifiedHabitRow(
                     role = Role.Checkbox,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
-                ) { if (tertinggal) peringatkanTertinggal(context) else onToggleHabitCompletion() },
+                ) {
+                    when {
+                        terbukaPukul != null -> android.widget.Toast.makeText(
+                            context, teksPesanTerkunci(displayName, terbukaPukul), android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                        tertinggal -> peringatkanTertinggal(context)
+                        else -> onToggleHabitCompletion()
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
             IsiLingkaran(
