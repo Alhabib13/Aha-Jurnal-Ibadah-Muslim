@@ -1,13 +1,9 @@
 package com.islami.Aha.ui.home.components
 
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -25,11 +21,16 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import com.islami.Aha.ui.home.JadwalWaktu
 import com.islami.Aha.util.FaseLangit
 import com.islami.Aha.util.FaseLangit.Fase
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalTime
 import kotlin.math.sin
 
@@ -51,10 +52,16 @@ private val BINTANG = listOf(
     0.89f to 0.34f, 0.94f to 0.16f, 0.62f to 0.44f, 0.75f to 0.48f, 0.97f to 0.42f
 )
 
+/** Lama kedip bintang dan denyut cahaya setiap kali Beranda tampil; sesudahnya gambar diam (0 fps). */
+internal const val DURASI_ANIMASI_LANGIT_MS = 3000
+
 /**
- * Hiasan langit di belakang kepala Beranda: warna langit mengikuti fase waktu sholat, matahari / bulan bergerak
- * di lengkungan pojok kanan atas, bintang berkelip saat senja-malam-fajar. Hanya tampilan. Bila pengguna
- * mematikan animasi di Android (skala animator 0), gambarnya diam.
+ * Hiasan langit di belakang kepala Beranda: warna langit mengikuti fase waktu sholat, matahari / bulan di
+ * lengkungan pojok kanan atas, bintang saat senja-malam-fajar. Hanya tampilan, dan hemat baterai:
+ * - langit dan posisi matahari/bulan diam, diperbarui paling sering sekali per menit (tanpa animasi geser);
+ * - kedip bintang dan denyut cahaya hanya [DURASI_ANIMASI_LANGIT_MS] saat Beranda tampil (RESUMED), lalu berhenti;
+ * - semua pembaruan berhenti saat Beranda tidak tampil atau aplikasi di latar belakang;
+ * - bila animasi sistem dimatikan (skala animator 0), gambarnya diam sejak awal.
  */
 @Composable
 fun LapisanLangit(jadwal: List<JadwalWaktu>, modifier: Modifier = Modifier) {
@@ -63,11 +70,35 @@ fun LapisanLangit(jadwal: List<JadwalWaktu>, modifier: Modifier = Modifier) {
         runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }
             .getOrDefault(1f) > 0f
     }
-    var sekarang by remember { mutableStateOf(LocalTime.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000)
-            sekarang = LocalTime.now()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var sekarang by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0)) }
+    // Sekali per menit (di pergantian menit), hanya selama tampil. State berubah hanya bila menitnya berganti.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                sekarang = LocalTime.now().withSecond(0).withNano(0)
+                delay(60_000L - (System.currentTimeMillis() % 60_000L))
+            }
+        }
+    }
+    val kelip = remember { Animatable(0f) }
+    val denyut = remember { Animatable(0.5f) }
+    // Animasi singkat setiap kali Beranda tampil lagi; dibatalkan otomatis saat ke latar belakang.
+    LaunchedEffect(lifecycle, bolehAnimasi) {
+        if (!bolehAnimasi) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            coroutineScope {
+                launch {
+                    kelip.snapTo(0f)
+                    kelip.animateTo((Math.PI * 2).toFloat(), tween(DURASI_ANIMASI_LANGIT_MS, easing = LinearEasing))
+                }
+                launch {
+                    denyut.snapTo(0.5f)
+                    denyut.animateTo(1f, tween(DURASI_ANIMASI_LANGIT_MS / 2, easing = FastOutSlowInEasing))
+                    denyut.animateTo(0.5f, tween(DURASI_ANIMASI_LANGIT_MS / 2, easing = FastOutSlowInEasing))
+                }
+            }
+            // Selesai: tidak ada frame lagi sampai Beranda tampil ulang.
         }
     }
     val sholat = jadwal.filter { it.sholat }.map { it.jam }
@@ -77,15 +108,7 @@ fun LapisanLangit(jadwal: List<JadwalWaktu>, modifier: Modifier = Modifier) {
     } ?: return
     val k = FaseLangit.keadaan(batas, sekarang)
     val w = warna(k.fase)
-    val posisi by animateFloatAsState(k.posisi, tween(1200, easing = FastOutSlowInEasing), label = "posisiLangit")
-
-    val transisi = rememberInfiniteTransition(label = "langit")
-    val denyut by if (bolehAnimasi) transisi.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "denyut"
-    ) else remember { mutableStateOf(0.5f) }
-    val kelip by if (bolehAnimasi) transisi.animateFloat(
-        0f, (Math.PI * 2).toFloat(), infiniteRepeatable(tween(5200, easing = LinearEasing)), label = "kelip"
-    ) else remember { mutableStateOf(0f) }
+    val posisi = k.posisi
     val malamHari = k.fase == Fase.MALAM || k.fase == Fase.SENJA || k.fase == Fase.FAJAR
 
     Canvas(modifier) {
@@ -98,7 +121,7 @@ fun LapisanLangit(jadwal: List<JadwalWaktu>, modifier: Modifier = Modifier) {
         val atas = 28.dp.toPx()
         val dasar = size.height * 0.31f
         if (malamHari) BINTANG.forEachIndexed { i, (bx, by) ->
-            val a = 0.35f + 0.45f * ((sin(kelip + i * 1.7f) + 1f) / 2f)
+            val a = 0.35f + 0.45f * ((sin(kelip.value + i * 1.7f) + 1f) / 2f)
             val r = (if (i % 3 == 0) 1.8f else 1.2f).dp.toPx()
             drawCircle(Color.White.copy(alpha = a * if (k.fase == Fase.MALAM) 1f else 0.6f), r,
                 Offset(size.width * bx, atas + (dasar - atas) * by))
@@ -115,7 +138,7 @@ fun LapisanLangit(jadwal: List<JadwalWaktu>, modifier: Modifier = Modifier) {
         val t = if (k.fase == Fase.FAJAR) 0f else posisi
         val titik = titikBezier(p0, p1, p2, t).let { if (k.fase == Fase.FAJAR) it.copy(y = it.y + 6.dp.toPx()) else it }
         val r = 9.dp.toPx()
-        val cahaya = r * (2.2f + 0.5f * denyut)
+        val cahaya = r * (2.2f + 0.5f * denyut.value)
         drawCircle(Brush.radialGradient(listOf(w.cahaya.copy(alpha = 0.55f), Color.Transparent), titik, cahaya), cahaya, titik)
         if (k.siang || k.fase == Fase.FAJAR) {
             drawCircle(w.cahaya, r * if (k.fase == Fase.FAJAR) 0.8f else 1f, titik)
