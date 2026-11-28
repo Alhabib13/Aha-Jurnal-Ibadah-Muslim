@@ -640,7 +640,8 @@ class AuthRepository @Inject constructor(
             .documents
         val researchLogBackup = researchLogDocs.map { doc -> doc.id to doc.data.orEmpty() }
         val researchProfileRef = db.collection(ResearchSchema.COLLECTION_USERS).document(uid)
-        val tilawahStateDocs = listOf("penanda", "target", "dzikir_habits").flatMap { sub ->
+        // periode_cuti (jam Mode Cuti, Paket 2) ikut dihapus: sebelumnya tertinggal di server setelah hapus akun.
+        val tilawahStateDocs = listOf("penanda", "target", "dzikir_habits", ResearchSchema.PeriodeCuti.SUBCOLLECTION).flatMap { sub ->
             researchProfileRef.collection(sub).get(Source.SERVER).await().documents
         }
 
