@@ -52,3 +52,6 @@ google.jpg
 
 # Hasil ekspor dataset penelitian (berisi data responden) — JANGAN COMMIT
 ekspor/
+
+# AAB/APK rilis hasil build lokal (tidak di-commit)
+app/release/*.aab

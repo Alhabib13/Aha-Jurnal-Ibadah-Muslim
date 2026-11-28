@@ -3,18 +3,17 @@
 Urutan aman dari branch pembaruan sampai produksi. Setiap langkah dijalankan pemilik proyek sendiri.
 Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut ke langkah berikutnya.
 
-Branch pembaruan berurutan dalam satu garis:
-`pembaruan/paket-1` → `paket-2` → `paket-3` → `paket-4` → `onboarding-pendek` → `perbaikan-layar` →
-`domisili-penelitian`. Branch terakhir sudah memuat semua branch sebelumnya.
+**Branch sumber rilis: `rilis/1.3.0`** (versionCode 5, versionName 1.3.0). Branch ini memuat semua branch
+pembaruan sebelumnya dalam satu garis: `pembaruan/paket-1` → … → `domisili-penelitian` → `kunci-waktu-ibadah` →
+`siap-pengumpulan` → `uji-rilis` → `rilis/1.3.0`.
 
 ## 0. Sebelum mulai
 
 - [ ] Keputusan yang masih terbuka sudah diambil, terutama persetujuan dosen atas variabel penelitian
       dan isi persetujuan penelitian.
-- [ ] Kebijakan privasi diperbarui untuk data baru: umur, domisili kab/kota, `status_login`, `jenis_build`,
-      jumlah pembatalan centang, jam Mode Cuti, dan data tanpa login dengan ID acak. Perbarui kedua
-      salinannya: `docs/privacy-policy.html` dan teks di aplikasi.
-- [ ] Formulir Data Safety di Play Console disesuaikan (lihat `PLAY_DATA_SAFETY_v1.2.0.md`).
+- [ ] Kebijakan privasi diperbarui dari draf `PRIVACY_POLICY_DRAFT_1.3.0.html` (setelah disetujui) ke kedua
+      salinannya: `docs/privacy-policy.html` dan `app/src/main/assets/privacy-policy.html`.
+- [ ] Teks persetujuan penelitian di aplikasi sudah sama dengan kebijakan privasi (lihat laporan C.2).
 - [ ] `keystore.properties` dan file keystore rilis ada di komputer. Keduanya tidak di-commit.
 - [ ] `app/google-services.json` menunjuk ke proyek produksi `aha-jurnal-ibadah-muslim`.
 
@@ -29,28 +28,33 @@ Branch pembaruan berurutan dalam satu garis:
 ## 2. Merge ke main
 
 - [ ] `git checkout main && git pull`
-- [ ] `git merge --no-ff pembaruan/domisili-penelitian`. Selesaikan konflik bila ada, lalu ulangi langkah 1.
+- [ ] `git merge --no-ff rilis/1.3.0`. Selesaikan konflik bila ada, lalu ulangi langkah 1.
 - [ ] `git push origin main`
 
 ## 3. Naikkan versi
 
-- [ ] Di `app/build.gradle.kts`, naikkan `versionCode` minimal 1 dari versi terakhir yang **pernah diunggah ke
-      Play Console**, di jalur mana pun. Ubah juga `versionName`, misalnya `1.3.0`.
-      Play menolak `versionCode` yang sudah pernah dipakai.
+- [x] Sudah di `rilis/1.3.0`: `versionCode = 5`, `versionName = "1.3.0"`. Pastikan 5 belum pernah diunggah ke
+      Play Console di jalur mana pun (Play menolak `versionCode` yang sudah dipakai).
 - [ ] Commit di main: `Rilis <versionName> (versionCode <n>)`.
 - [ ] Buat tag: `git tag v<versionName> && git push origin v<versionName>`.
 
-## 4. Deploy aturan Firestore (sebelum AAB diunggah)
+## 4. Aturan Firestore (SUDAH terdeploy 23 Nov 2026 — tinggal dicek)
 
-Build baru mengirim field yang ditolak aturan produksi lama: `umur`, `domisili_*`, `status_login`,
-`jenis_build`, `jumlah_dibatalkan`, `jam_adzan`, dan lainnya. Tanpa deploy, profil dan log dari versi baru
-gagal tersimpan. Aturan baru tetap menerima data dari versi lama karena semua field baru opsional.
+Aturan yang menerima klien lama (v1.2.0) dan baru (1.3.0) sudah terpasang di produksi sejak 23 Nov 2026 15.01 WIB
+(237 tes rules, termasuk bentuk dokumen produksi). Deploy ulang hanya bila `firestore.rules` berubah sesudahnya.
 
-- [ ] Pastikan proyeknya produksi:
-      `firebase deploy --only firestore:rules --project aha-jurnal-ibadah-muslim`.
-      **Selalu sertakan `--project`.** Default CLI pernah menunjuk proyek debug.
-- [ ] Cek di Firebase Console › Firestore › Rules: waktu publikasi baru dan isinya sama dengan `firestore.rules`.
+- [ ] Cek `firestore.rules` tidak berubah sejak deploy: `git log --oneline -- firestore.rules` (commit terakhir yang mengubahnya:
+      `098602c`, sebelum deploy) atau bandingkan dengan Firebase Console › Firestore › Rules.
+- [ ] Bila berubah: `firebase deploy --only firestore:rules --project aha-jurnal-ibadah-muslim`
+      (**selalu** dengan `--project`).
 - [ ] Buka aplikasi versi lama (Play) di satu HP, centang satu ibadah, dan pastikan tersimpan tanpa error.
+
+## 4b. Data Safety di Play Console (sebelum unggah AAB)
+
+- [ ] Play Console › Aplikasi › Konten aplikasi › Keamanan data: isi sesuai `PLAY_DATA_SAFETY_v1.3.0.md`
+      (baris bertanda **[BARU]** / **[UBAH]** dibanding v1.2.0).
+- [ ] URL kebijakan privasi di Play menunjuk ke versi yang sudah diperbarui.
+- [ ] Simpan dan kirim; tunggu status "Disetujui" sebelum rilis ke produksi.
 
 ## 5. Build AAB rilis
 
