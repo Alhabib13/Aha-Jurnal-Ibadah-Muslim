@@ -370,8 +370,9 @@ class ContohDatasetTest(unittest.TestCase):
 
     def beda(self, hasil, contoh, kolom):
         c = {r["user_id"]: r for r in contoh}
+        # Kolom yang belum ada di Contoh_Dataset (ditambahkan 28 Nov 2026) diuji tersendiri.
         return [(b["user_id"], k, b.get(k), c[b["user_id"]][k]) for b in hasil for k in kolom
-                if k != "profil" and not sama(b.get(k), c[b["user_id"]][k])]
+                if k != "profil" and k in c[b["user_id"]] and not sama(b.get(k), c[b["user_id"]][k])]
 
     def test_semua_kolom_sama_dengan_contoh(self):
         # Contoh_Dataset (disesuaikan 2026-11-22): hari_aktif & proporsi_dari_notifikasi tanpa udzur.
@@ -470,10 +471,40 @@ class BiodataTest(unittest.TestCase):
         self.assertEqual(["umur tidak diketahui"], e.alasan_tidak_memenuhi(dict(lama, rentang_umur="15-18"), {"status": "google", "ditemukan": True}))
 
     def test_kelompok_umur(self):
-        self.assertEqual("muda", e.kelompok_umur(29))
-        self.assertEqual("dewasa", e.kelompok_umur(30))
-        self.assertIsNone(e.kelompok_umur(None, "26-35"))
-        self.assertEqual("dewasa", e.kelompok_umur(None, ">35"))
+        # Depkes RI 2009 (dipadatkan): muda 18-25, dewasa 26-45, lansia >= 46.
+        self.assertEqual("muda", e.kelompok_umur(18))
+        self.assertEqual("muda", e.kelompok_umur(25))
+        self.assertEqual("dewasa", e.kelompok_umur(26))
+        self.assertEqual("dewasa", e.kelompok_umur(45))
+        self.assertEqual("lansia", e.kelompok_umur(46))
+        self.assertIsNone(e.kelompok_umur(17))
+        self.assertEqual("muda", e.kelompok_umur(None, "19-25"))
+        self.assertEqual("dewasa", e.kelompok_umur(None, "26-35"))
+        self.assertIsNone(e.kelompok_umur(None, ">35"))  # bisa dewasa atau lansia
+
+    def test_ringkas_sumber_pencatatan(self):
+        self.assertEqual("dari_notifikasi", e.ringkas_sumber("dari_notifikasi_dibuka"))
+        self.assertEqual("dari_notifikasi", e.ringkas_sumber("dari_notifikasi"))
+        self.assertEqual("otomatis_mode_cuti", e.ringkas_sumber("konfirmasi_mode_cuti"))
+        self.assertEqual("otomatis_mode_cuti", e.ringkas_sumber("otomatis_mode_cuti"))
+        self.assertEqual("buka_aplikasi", e.ringkas_sumber("buka_aplikasi"))
+        self.assertIsNone(e.ringkas_sumber("tidak_diketahui"))
+        self.assertEqual("dari_notifikasi", e.baris_log_ibadah({"sumber_pencatatan": "dari_notifikasi_dibuka"})["sumber_pencatatan"])
+
+    def test_konsistensi_dan_perubahan_checklist(self):
+        def log(uid, tgl, d="subuh"):
+            return {"_id": f"{uid}{tgl}{d}", "user_id": uid, "tanggal": tgl, "jenis_ibadah": "sholat_wajib",
+                    "nama_detail": d, "status": "dikerjakan", "offset_waktu": "+07:00"}
+        mulai = datetime.date(2026, 12, 7)
+        logs = [log("p", "2026-12-07"), log("p", "2026-12-08"),                                  # minggu 1: 2 checklist, 2 hari
+                log("p", "2026-12-14"), log("p", "2026-12-14", "dzuhur"), log("p", "2026-12-15")]  # minggu 2: 3 checklist
+        logs = e.saring_minggu(logs, mulai, 4)
+        m = {b["minggu_ke"]: b for b in e.fitur_mingguan(logs, {"p": {}}, mulai)}
+        self.assertEqual(round(2 / 7, 3), m[1]["konsistensi_mencatat"])
+        self.assertIsNone(m[1]["perubahan_checklist"])
+        self.assertEqual(0.5, m[2]["perubahan_checklist"])  # (3 - 2) / 2
+        bulan = e.ringkasan_bulanan(list(m.values()), {"p": {}})[0]
+        self.assertEqual(round(4 / 28, 3), bulan["konsistensi_bulanan"])
 
     def test_waktu_lokal(self):
         self.assertEqual("2026-12-01 16:00", e.waktu_lokal("2026-12-01T09:00:00.5Z", "+07:00"))

@@ -239,7 +239,10 @@ def kelengkapan_sholat(log_lolos, per_minggu=False):
 
 # ---- syarat dataset ----
 UMUR_MIN = 18
-UMUR_DEWASA = 30            # kelompok_umur: muda (18-29) / dewasa (30 ke atas)
+# kelompok_umur (Depkes RI 2009, dipadatkan): muda 18-25 (remaja akhir), dewasa 26-45 (dewasa awal & akhir),
+# lansia >= 46 (lansia awal ke atas).
+UMUR_DEWASA = 26
+UMUR_LANSIA = 46
 NEGARA_SYARAT = "Indonesia"
 HARI_AKTIF_MIN = 4          # minggu masuk dataset bila hari_aktif >= ini
 # Waktu di Biodata (tanggal_mulai, disetujui_pada) tidak membawa zona HP: ditulis dalam WIB.
@@ -381,10 +384,13 @@ def _ya_tidak(v):
 
 
 def kelompok_umur(umur, rentang=None):
+    """muda 18-25, dewasa 26-45, lansia >= 46 (Depkes RI 2009). Di bawah 18: kosong (bukan peserta)."""
     if isinstance(umur, int):
-        return "dewasa" if umur >= UMUR_DEWASA else "muda"
-    # Data lama (rentang): hanya yang pasti.
-    return {"19-25": "muda", ">35": "dewasa"}.get(rentang)
+        if umur < UMUR_MIN:
+            return None
+        return "lansia" if umur >= UMUR_LANSIA else ("dewasa" if umur >= UMUR_DEWASA else "muda")
+    # Data lama (rentang): hanya yang pasti. ">35" bisa dewasa atau lansia, jadi kosong.
+    return {"19-25": "muda", "26-35": "dewasa"}.get(rentang)
 
 
 def status_login_efektif(p, status_auth=None):
@@ -466,8 +472,24 @@ KOLOM_LOG_IBADAH = [
 ]
 
 
+# Excel/CSV: sumber_pencatatan diringkas jadi 3 nilai (data mentah di Firestore tidak diubah).
+RINGKAS_SUMBER = {
+    "buka_aplikasi": "buka_aplikasi",
+    "dari_notifikasi": "dari_notifikasi",
+    "dari_notifikasi_dibuka": "dari_notifikasi",
+    "otomatis_mode_cuti": "otomatis_mode_cuti",
+    "konfirmasi_mode_cuti": "otomatis_mode_cuti",
+}
+
+
+def ringkas_sumber(sumber):
+    """Tiga nilai: buka_aplikasi, dari_notifikasi, otomatis_mode_cuti. Lainnya (tidak_diketahui, kosong) -> kosong."""
+    return RINGKAS_SUMBER.get(sumber)
+
+
 def baris_log_ibadah(l):
     b = {k: l.get(k) for k in KOLOM_LOG_IBADAH}
+    b["sumber_pencatatan"] = ringkas_sumber(l.get("sumber_pencatatan"))
     b["jam_pencatatan"] = waktu_lokal(l.get("jam_pencatatan"), l.get("offset_waktu"))
     b["jam_adzan"] = waktu_lokal(l.get("jam_adzan"), l.get("offset_waktu"))
     b["jadwal_tidak_tersedia"] = "ya" if l.get("jadwal_tidak_tersedia") is True else None
@@ -532,11 +554,12 @@ KOLOM_MINGGUAN = (
     + ["jumlah_qadha", "jumlah_tertinggal", "proporsi_berjamaah", "proporsi_masjid",
        "proporsi_dzikir_setelah_sholat", "jumlah_sholat_sunnah", "frekuensi_dzikir", "jumlah_ayat_tilawah",
        "jumlah_puasa_sunnah", "proporsi_dari_notifikasi", "jumlah_checklist", "rata_checklist_per_hari",
+       "konsistensi_mencatat", "perubahan_checklist",
        "profil", "masuk_dataset"]
 )
 KOLOM_BULANAN = ["user_id", "jenis_kelamin", "kelompok_umur", "status_aktivitas", "jumlah_minggu_tercatat",
                  "jumlah_minggu_masuk_dataset", "total_hari_aktif", "total_checklist_bulan",
-                 "rata_checklist_harian_bulan", "rata_kelengkapan_sholat_wajib"]
+                 "rata_checklist_harian_bulan", "rata_kelengkapan_sholat_wajib", "konsistensi_bulanan"]
 
 
 def _bagi(a, b, angka=3):
@@ -601,9 +624,15 @@ def fitur_mingguan(logs, biodata, mulai):
                                               len(penyebut_notif))
         b["jumlah_checklist"] = len(centang)
         b["rata_checklist_per_hari"] = round(len(centang) / 7, 3)
+        b["konsistensi_mencatat"] = round(k["hari_aktif"] / 7, 3)
         b["profil"] = None  # Diisi pakar (pelabelan menyusul).
         b["masuk_dataset"] = "ya" if (k["hari_aktif"] >= HARI_AKTIF_MIN and bio.get("memenuhi_syarat") == "ya") else "tidak"
         hasil.append(b)
+    # perubahan_checklist = (minggu ini - minggu lalu) / minggu lalu; kosong di minggu 1 atau bila minggu lalu 0.
+    per_minggu = {(b["user_id"], b["minggu_ke"]): b["jumlah_checklist"] for b in hasil}
+    for b in hasil:
+        lalu = per_minggu.get((b["user_id"], (b["minggu_ke"] or 0) - 1), 0)
+        b["perubahan_checklist"] = round((b["jumlah_checklist"] - lalu) / lalu, 3) if b["minggu_ke"] and b["minggu_ke"] > 1 and lalu else None
     return hasil
 
 
@@ -624,6 +653,7 @@ def ringkasan_bulanan(mingguan, biodata):
             "total_checklist_bulan": total,
             "rata_checklist_harian_bulan": _bagi(total, 7 * len(ms)),
             "rata_kelengkapan_sholat_wajib": round(sum(kel) / len(kel), 3) if kel else None,
+            "konsistensi_bulanan": round(sum(m["hari_aktif"] for m in ms) / 28, 3),
         })
     return hasil
 
@@ -665,6 +695,15 @@ KETERANGAN = [
     "rata_selisih hanya dari catatan keterangan_waktu = tepat_waktu.",
     "proporsi_berjamaah & proporsi_masjid: pembaginya sholat wajib dikerjakan yang cara_sholat-nya terisi.",
     "jumlah_checklist: catatan yang ditekan pengguna; udzur Mode Cuti dan baris hasil aturan fiqih tidak dihitung.",
+    "kelompok_umur: muda 18-25, dewasa 26-45, lansia >= 46 (acuan: Departemen Kesehatan RI 2009, kategori umur "
+    "dipadatkan). Data lama hanya punya rentang: 19-25 = muda, 26-35 = dewasa, >35 kosong (tidak pasti).",
+    "konsistensi_mencatat = hari_aktif / 7 (Dataset_Mingguan); konsistensi_bulanan = total_hari_aktif / 28 "
+    "(Ringkasan_Bulanan).",
+    "perubahan_checklist = (jumlah_checklist minggu ini - minggu lalu) / minggu lalu; kosong di minggu 1 "
+    "atau bila minggu lalu 0.",
+    "sumber_pencatatan (Log_Ibadah) diringkas jadi 3 nilai: buka_aplikasi; dari_notifikasi (termasuk "
+    "dari_notifikasi_dibuka); otomatis_mode_cuti (termasuk konfirmasi_mode_cuti). tidak_diketahui = kosong. "
+    "Data mentah di Firestore tidak diubah.",
     "Aturan kasus batas Mode Cuti (Syafi'i) diterapkan di skrip; baris yang diubah ditandai status_asli & aturan_fiqih.",
     "Periode_Cuti.kasus_batas_mulai / _selesai diturunkan dari penanda kasus_batas_cuti di Log_Ibadah.",
     "Kolom profil diisi pakar. Rincian per variabel ada di Kamus_Variabel_Dataset_Aha.xlsx.",
