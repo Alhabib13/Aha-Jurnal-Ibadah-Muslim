@@ -100,7 +100,8 @@ fun ResearchConsentContent(
                         "sendiri (diperbarui seminggu sekali). Bila izin lokasi tidak diberikan, hanya negara (dari " +
                         "jaringan HP) yang dicatat; kab/kota bisa kamu pilih sendiri di Pengaturan › Privasi & Data.\n" +
                         "• Jenis akun (Google atau email), apakah izin lokasi dan notifikasi diberikan, dan merek HP " +
-                        "(untuk mengukur keandalan pengingat per merek)."
+                        "(untuk mengukur keandalan pengingat per merek).\n" +
+                        "• Jenis build aplikasi (rilis atau uji coba) dan waktu kamu menyetujui penelitian."
                 )
                 Bagian(
                     "Apa yang tidak dicatat",

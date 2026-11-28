@@ -700,7 +700,8 @@ KETERANGAN = [
     "konsistensi_mencatat = hari_aktif / 7 (Dataset_Mingguan); konsistensi_bulanan = total_hari_aktif / 28 "
     "(Ringkasan_Bulanan).",
     "perubahan_checklist = (jumlah_checklist minggu ini - minggu lalu) / minggu lalu; kosong di minggu 1 "
-    "atau bila minggu lalu 0.",
+    "(belum ada minggu lalu) dan bila jumlah_checklist minggu lalu 0 (tidak bisa dibagi nol; bukan berarti "
+    "tidak ada perubahan). Contoh: 10 lalu 15 = 0,5 (naik 50%); 10 lalu 5 = -0,5.",
     "sumber_pencatatan (Log_Ibadah) diringkas jadi 3 nilai: buka_aplikasi; dari_notifikasi (termasuk "
     "dari_notifikasi_dibuka); otomatis_mode_cuti (termasuk konfirmasi_mode_cuti). tidak_diketahui = kosong. "
     "Data mentah di Firestore tidak diubah.",
