@@ -9,6 +9,20 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
+    <!-- Layar Autostart pabrikan (AutoStartHelper): sejak Android 11 keberadaannya hanya terlihat bila disebut di sini. -->
+    <queries>
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.oplus.battery" />
+        <package android:name="com.oneplus.security" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.transsion.phonemaster" />
+    </queries>
+
     <application
         android:name=".AhaApplication"
         android:allowBackup="false"
@@ -37,9 +51,35 @@
             android:exported="false"
             android:label="@string/app_name" />
 
+        <!-- Tahap 1 notifikasi server: hanya menyimpan token FCM, belum menampilkan pesan. -->
+        <service
+            android:name=".data.notifikasi.AhaMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".util.NotificationReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".util.ReminderActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ui.widget.AhaWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_sedang_nama">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/aha_widget_info" />
+        </receiver>
+
 
         <receiver
             android:name=".util.BootCompletedReceiver"
@@ -48,6 +88,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

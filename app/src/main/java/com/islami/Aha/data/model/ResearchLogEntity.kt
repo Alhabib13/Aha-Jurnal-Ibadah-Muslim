@@ -26,7 +26,7 @@ data class ResearchLogEntity(
     val status: String,
     val jumlah: Int?,
     val jilid: Int?,
-    /** Epoch ms dari jam HP; null untuk baris "tidak"/"udzur". */
+    /** Epoch ms dari jam HP; null untuk "udzur" dan "tidak" hasil penyimpulan (Tertinggal mengisinya). */
     val jamPencatatan: Long?,
     val sumberPencatatan: String?,
     /**
@@ -43,5 +43,33 @@ data class ResearchLogEntity(
     /** Zona waktu HP saat baris dibuat, mis. "+07:00". Wajib untuk semua jenis. */
     val offsetWaktu: String,
     /** Menit dari adzan (sholat_wajib & dzikir), dihitung di HP; null bila tak bisa dihitung. */
-    val selisihMenitDariAdzan: Int? = null
+    val selisihMenitDariAdzan: Int? = null,
+    /** Dzikir: "layar" | "centang". Kolom v15. */
+    val modePencatatan: String? = null,
+    /** Dzikir: bada_sholat | pagi | petang | sebelum_tidur | bebas. Kolom v15. */
+    val waktuDzikir: String? = null,
+    /** Dzikir: target hitungan pilihan pengguna; null = tanpa target. Kolom v15. */
+    val targetHitungan: Int? = null,
+    /** Dzikir mode layar: durasi membaca (detik); null pada mode centang. Kolom v15. */
+    val durasiDetik: Int? = null,
+    /**
+     * true = selisih adzan tidak bisa dihitung karena jadwal sholat tidak tersedia sama sekali (A3).
+     * null untuk semua baris lain. Kolom v17.
+     */
+    val jadwalTidakTersedia: Boolean? = null,
+    /** Paket 1, kolom v18. Sholat wajib dikerjakan: tepat_waktu / dicatat_terlambat / qadha; null = tidak diketahui. */
+    val keteranganWaktu: String? = null,
+    /** Paket 1, kolom v18. Sholat wajib "tidak" atau qadha: alasan pilihan pengguna; null = tidak menjawab. */
+    val alasanTertinggal: String? = null,
+    /** Paket 1, kolom v18. Sholat wajib dikerjakan: sendiri / berjamaah_rumah / berjamaah_masjid. */
+    val caraSholat: String? = null,
+    /** Paket 1, kolom v18. Dzikir setelah sholat dari kartu sholat: subuh..isya. */
+    val terkaitSholat: String? = null,
+    /** Paket 2, kolom v19. Sholat wajib udzur: haid_di_tengah_waktu / suci_di_tengah_waktu; null = bukan kasus batas. */
+    val kasusBatasCuti: String? = null,
+    /**
+     * Kolom v20. Udzur sholat wajib dari Mode Cuti: jam masuk waktu (adzan) sholat itu, supaya aturan
+     * kasus batas di skrip ekspor tidak perlu memperkirakannya. null untuk baris lain.
+     */
+    val jamAdzan: Long? = null
 )

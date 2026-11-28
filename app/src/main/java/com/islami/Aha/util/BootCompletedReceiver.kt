@@ -25,12 +25,18 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
     companion object {
         private const val ACTION_QUICKBOOT = "android.intent.action.QUICKBOOT_POWERON"
+        /** AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED (API 31). */
+        private const val ACTION_EXACT_ALARM_PERMISSION_CHANGED =
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != ACTION_QUICKBOOT) return
+        val izinAlarmBerubah = intent.action == ACTION_EXACT_ALARM_PERMISSION_CHANGED
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != ACTION_QUICKBOOT && !izinAlarmBerubah) return
+        // Izin "Alarm & pengingat" baru diberikan: alarm lama masih longgar, jadwalkan ulang.
+        if (izinAlarmBerubah && !NotificationScheduler.canScheduleExactAlarms(context)) return
 
-        Log.d("BootCompletedReceiver", "Device reboot detected, restoring alarms")
+        Log.d("BootCompletedReceiver", "Restoring alarms (${intent.action})")
         NotificationScheduler.createNotificationChannel(context)
 
         val pendingResult = goAsync()
@@ -48,7 +54,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     val isHaidh = com.islami.Aha.util.UserPreferencesManager.isHaidhMode.value
                     
                     userRepository.getActiveReminderHabits().forEach { habit ->
-                        if (isHaidh && (habit.name.contains("Sholat", ignoreCase = true) || habit.name.contains("Puasa", ignoreCase = true))) {
+                        if (!com.islami.Aha.data.research.ModeCutiPolicy.pengingatAktif(habit.name, isHaidh)) {
                             return@forEach // Skip schedule
                         }
                         val parts = habit.reminderTime?.split(":") ?: return@forEach
@@ -66,7 +72,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     }
 
                     habitDao.getActiveReminderHabits().forEach { habit ->
-                        if (isHaidh && (habit.name.contains("Sholat", ignoreCase = true) || habit.name.contains("Puasa", ignoreCase = true))) {
+                        if (!com.islami.Aha.data.research.ModeCutiPolicy.pengingatAktif(habit.name, isHaidh)) {
                             return@forEach // Skip schedule
                         }
                         val parts = habit.time.split(":")
@@ -86,6 +92,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     Log.e("BootCompletedReceiver", "Failed to restore alarms", e)
                     com.islami.Aha.util.logCrashlyticsSafe(e)
                 }
+                com.islami.Aha.ui.widget.AhaWidgetUpdater.requestUpdate(context)
             } finally {
                 pendingResult.finish()
             }

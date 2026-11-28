@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bulan sabit kecil di pojok widget (senja-malam-fajar). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#33E9EEFF" android:pathData="M12,1a11,11 0,1 0,0.001 0z" />
+    <path android:fillColor="#FFE9EEFF" android:pathData="M14.5,4.2A7.5,7.5 0,1 0,19.8 15.5A6,6 0,0 1,14.5 4.2z" />
+</vector>

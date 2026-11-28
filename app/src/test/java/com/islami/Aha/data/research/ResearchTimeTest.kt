@@ -34,8 +34,8 @@ class ResearchTimeTest {
 
     private fun selisih(
         jam: String, tanggal: String = "2026-10-10", adzan: String? = "04:30",
-        lokasi: Boolean = true, disinkron: Long = ms("2026-10-10T00:10", wib), zone: ZoneId = wib
-    ) = ResearchTime.selisihMenitDariAdzan(ms(jam, zone), tanggal, adzan, lokasi, disinkron, zone)
+        zonaJadwal: ZoneId = wib, zone: ZoneId = wib
+    ) = ResearchTime.selisihMenitDariAdzan(ms(jam, zone), tanggal, adzan, zonaJadwal, zone)
 
     @Test
     fun `selisih positif negatif dan nol`() {
@@ -46,9 +46,11 @@ class ResearchTimeTest {
     }
 
     @Test
-    fun `null bila jadwal bukan dari lokasi atau sudah usang`() {
-        assertNull(selisih("2026-10-10T04:42", lokasi = false))
-        assertNull(selisih("2026-10-10T04:42", disinkron = ms("2026-10-06T04:00", wib)))
+    fun `adzan dibaca di zona jadwal, bukan zona HP`() {
+        // HP ber-zona WITA, jadwal (lokasi) WIB: 05:42 WITA = 04:42 WIB -> 12 menit setelah Subuh WIB.
+        assertEquals(12, selisih("2026-10-10T05:42", zonaJadwal = wib, zone = wita))
+        // Zona sama: perilaku lama.
+        assertEquals(12, selisih("2026-10-10T04:42", zonaJadwal = wita, zone = wita))
     }
 
     @Test
@@ -60,11 +62,24 @@ class ResearchTimeTest {
     }
 
     @Test
+    fun `waktu acuan adzan per slot (kunci jadwal)`() {
+        assertEquals("subuh", ResearchTime.waktuAcuanAdzan("sholat_wajib", "subuh"))
+        assertEquals("dzuhur", ResearchTime.waktuAcuanAdzan("sholat_wajib", "jumat"))
+        assertEquals("isya", ResearchTime.waktuAcuanAdzan("sholat_wajib", "isya"))
+        assertEquals("subuh", ResearchTime.waktuAcuanAdzan("dzikir", "dzikir_pagi"))
+        assertEquals("ashar", ResearchTime.waktuAcuanAdzan("dzikir", "dzikir_petang"))
+        assertNull(ResearchTime.waktuAcuanAdzan("dzikir", "istighfar"))
+        assertNull(ResearchTime.waktuAcuanAdzan("puasa", "senin_kamis"))
+    }
+
+    @Test
     fun `acuan adzan per slot`() {
         assertEquals("Sholat Subuh", ResearchTime.habitAcuanAdzan("sholat_wajib", "subuh"))
         assertEquals("Sholat Isya", ResearchTime.habitAcuanAdzan("sholat_wajib", "isya"))
-        assertEquals("Sholat Subuh", ResearchTime.habitAcuanAdzan("dzikir", "pagi"))
-        assertEquals("Sholat Ashar", ResearchTime.habitAcuanAdzan("dzikir", "petang"))
+        assertEquals("Sholat Subuh", ResearchTime.habitAcuanAdzan("dzikir", "dzikir_pagi"))
+        assertEquals("Sholat Ashar", ResearchTime.habitAcuanAdzan("dzikir", "dzikir_petang"))
+        assertNull(ResearchTime.habitAcuanAdzan("dzikir", "dzikir_bada_sholat"))
+        assertNull(ResearchTime.habitAcuanAdzan("dzikir", "istighfar"))
         assertNull(ResearchTime.habitAcuanAdzan("tilawah", "bacaan_harian"))
         assertNull(ResearchTime.habitAcuanAdzan("puasa", "senin_kamis"))
     }

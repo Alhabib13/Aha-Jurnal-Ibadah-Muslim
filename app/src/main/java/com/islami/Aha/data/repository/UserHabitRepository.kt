@@ -75,53 +75,101 @@ class UserHabitRepository @Inject constructor(
         syncUpsertToCloud(entity)
     }
 
-    suspend fun toggleHabitCompletion(id: String): SunnahHabit? {
-        val todayKey = DateUtils.getTodayKey()
+    /**
+     * Centang / batal habit sunnah. Tanggal ibadahnya = [ResearchLogRepository.tanggalPencatatan] (tahajud &
+     * witir antara 00.00 dan Subuh ikut malam sebelumnya). P1: sebelum jendela waktunya terbuka centang DITOLAK
+     * (habit dikembalikan tanpa perubahan, [terakhirDitolakKunci] = true); membatalkan selalu boleh.
+     */
+    suspend fun toggleHabitCompletion(id: String, nowMs: Long = System.currentTimeMillis()): SunnahHabit? {
         val habitKey = "sunnah_$id"
         var updatedEntity: UserHabitEntity? = null
+        var tanggal = DateUtils.getTodayKey()
+        terakhirDitolakKunci = false
         appDatabase.withTransaction {
             val current = userHabitDao.getHabitById(id) ?: return@withTransaction
-            val wasCompletedToday = DateUtils.isToday(current.completedDateKey)
-            updatedEntity = current.copy(
-                completedDateKey = if (wasCompletedToday) null else todayKey,
-                updatedAt = System.currentTimeMillis()
-            )
-            userHabitDao.updateHabit(updatedEntity!!)
             val researchSlot = com.islami.Aha.data.research.ResearchLogRepository
                 .slotForSunnahHabit(current.id, current.name, current.category)
-            if (wasCompletedToday) {
-                habitCompletionDao.deleteByHabitAndDate(habitKey, todayKey)
-                researchLogRepository.remove(researchSlot, todayKey)
+            tanggal = researchLogRepository.tanggalPencatatan(researchSlot?.slot, nowMs)
+            val sudahDicentang = current.completedDateKey == tanggal
+            if (!sudahDicentang && researchLogRepository.kunciWaktu(researchSlot?.slot, tanggal, nowMs).terkunci) {
+                terakhirDitolakKunci = true
+                return@withTransaction
+            }
+            updatedEntity = current.copy(
+                completedDateKey = if (sudahDicentang) null else tanggal,
+                updatedAt = nowMs
+            )
+            userHabitDao.updateHabit(updatedEntity!!)
+            if (sudahDicentang) {
+                habitCompletionDao.deleteByHabitAndDate(habitKey, tanggal)
+                researchLogRepository.remove(researchSlot, tanggal)
             } else {
-                researchLogRepository.recordDikerjakan(researchSlot, todayKey)
+                researchLogRepository.recordDikerjakan(
+                    researchSlot, tanggal,
+                    sumber = com.islami.Aha.util.NotifikasiSesi.sumberUntuk(current.id, tanggal)
+                )
                 habitCompletionDao.insert(
                     HabitCompletionRecord(
                         habitKey = habitKey,
-                        dateKey = todayKey,
+                        dateKey = tanggal,
                         category = toSunnahCompletionCategory(current.category),
                         source = "SUNNAH"
                     )
                 )
             }
         }
+        if (terakhirDitolakKunci) return userHabitDao.getHabitById(id)?.toDomain()
         val entity = updatedEntity ?: return null
         researchLogRepository.scheduleUpload()
         syncUpsertToCloud(entity)
         // Sync completion record ke Firestore
-        val wasCompletedNow = entity.completedDateKey == DateUtils.getTodayKey()
-        if (wasCompletedNow) {
+        if (entity.completedDateKey == tanggal) {
             completionSyncRepository.syncAdd(
                 HabitCompletionRecord(
                     habitKey = "sunnah_${entity.id}",
-                    dateKey = DateUtils.getTodayKey(),
+                    dateKey = tanggal,
                     category = toSunnahCompletionCategory(entity.category),
                     source = "SUNNAH"
                 )
             )
         } else {
-            completionSyncRepository.syncDelete("sunnah_${entity.id}", DateUtils.getTodayKey())
+            completionSyncRepository.syncDelete("sunnah_${entity.id}", tanggal)
         }
         return entity.toDomain()
+    }
+
+    /** true bila centang terakhir lewat [toggleHabitCompletion] ditolak karena jendela waktunya belum terbuka. */
+    @Volatile
+    var terakhirDitolakKunci: Boolean = false
+        private set
+
+    /**
+     * Tombol "Tertinggal" di kartu habit sunnah/puasa buatan pengguna: baris "tidak" untuk hari
+     * ini (sumber buka_aplikasi). Centang belakangan menimpanya. false bila sudah dicentang
+     * hari ini atau jenisnya tidak punya Tertinggal.
+     */
+    suspend fun markTertinggal(id: String): Boolean {
+        val todayKey = DateUtils.getTodayKey()
+        val current = userHabitDao.getHabitById(id) ?: return false
+        if (DateUtils.isToday(current.completedDateKey)) return false
+        val slot = com.islami.Aha.data.research.ResearchLogRepository
+            .slotForSunnahHabit(current.id, current.name, current.category)
+        if (!researchLogRepository.recordTidakDariNotifikasi(
+                slot, todayKey, sumber = com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
+            )
+        ) return false
+        researchLogRepository.scheduleUpload()
+        return true
+    }
+
+    /** Tanda "Tertinggal" hari ini dibatalkan (baris "dikerjakan" tidak disentuh). */
+    suspend fun batalkanTertinggal(id: String): Boolean {
+        val current = userHabitDao.getHabitById(id) ?: return false
+        val slot = com.islami.Aha.data.research.ResearchLogRepository
+            .slotForSunnahHabit(current.id, current.name, current.category)
+        if (!researchLogRepository.removeTidak(slot, DateUtils.getTodayKey())) return false
+        researchLogRepository.scheduleUpload()
+        return true
     }
 
     suspend fun deleteHabit(id: String) {
@@ -355,7 +403,8 @@ private fun UserHabitEntity.toDomain(): SunnahHabit {
         rakaat = rakaat,
         reminderEnabled = reminderEnabled,
         reminderTime = reminderTime,
-        isCompletedToday = DateUtils.isToday(completedDateKey)
+        isCompletedToday = DateUtils.isToday(completedDateKey),
+        completedDateKey = completedDateKey
     )
 }
 

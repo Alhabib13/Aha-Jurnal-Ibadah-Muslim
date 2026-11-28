@@ -3,100 +3,82 @@ package com.islami.Aha.util
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 import android.util.Log
 
+/**
+ * Layar Autostart / mulai otomatis bawaan pabrik. Tidak ada API resminya: nama komponennya dikumpulkan
+ * per keluarga merek dan bisa berubah di versi sistem berikutnya. Yang tidak ada di HP dilewati
+ * (langkahnya disembunyikan, lihat [PanduanPengingat]).
+ */
 object AutoStartHelper {
 
     private const val TAG = "AutoStartHelper"
 
-    /**
-     * Mengecek apakah aplikasi ini sedang dalam status Ignore Battery Optimization (White-listed dari Doze).
-     */
-    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-            return pm.isIgnoringBatteryOptimizations(context.packageName)
-        }
-        return true // Sebelum Android M (6.0), tidak ada Doze mode
+    /** Satu layar Autostart pabrikan. Paketnya harus terdaftar di `<queries>` AndroidManifest. */
+    data class Kandidat(val paket: String, val kelas: String)
+
+    const val PAKET_SECURITY_CENTER_MIUI = "com.miui.securitycenter"
+
+    private val XIAOMI = listOf(
+        Kandidat(PAKET_SECURITY_CENTER_MIUI, "com.miui.permcenter.autostart.AutoStartManagementActivity")
+    )
+    /** ColorOS / realme UI / OxygenOS. Versi baru menaruhnya di Info aplikasi › Penggunaan baterai. */
+    private val OPLUS = listOf(
+        Kandidat("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+        Kandidat("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+        Kandidat("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+        Kandidat("com.oplus.battery", "com.oplus.startupapp.view.StartupAppListActivity"),
+        Kandidat("com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity")
+    )
+    private val VIVO = listOf(
+        Kandidat("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+        Kandidat("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+        Kandidat("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.PurviewTabActivity")
+    )
+    private val HUAWEI = listOf(
+        Kandidat("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+        Kandidat("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity")
+    )
+    private val HONOR = listOf(
+        Kandidat("com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity")
+    ) + HUAWEI
+    private val TRANSSION = listOf(
+        Kandidat("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"),
+        Kandidat("com.transsion.phonemaster", "com.cyin.himgr.widget.activity.MainSettingLaunchActivity")
+    )
+
+    /** Kunci = merek di [PanduanPengingat.MEREK_AUTOSTART]. */
+    val KANDIDAT: Map<String, List<Kandidat>> = mapOf(
+        "xiaomi" to XIAOMI, "redmi" to XIAOMI, "poco" to XIAOMI,
+        "oppo" to OPLUS, "realme" to OPLUS, "oneplus" to OPLUS,
+        "vivo" to VIVO, "iqoo" to VIVO,
+        "huawei" to HUAWEI, "honor" to HONOR,
+        "infinix" to TRANSSION, "tecno" to TRANSSION
+    )
+
+    private fun kandidatHpIni(): List<Kandidat> = PanduanPengingat.merekHpIni().flatMap { KANDIDAT[it].orEmpty() }.distinct()
+
+    private fun ada(context: Context, k: Kandidat): Boolean =
+        runCatching { context.packageManager.getActivityInfo(ComponentName(k.paket, k.kelas), 0) }.isSuccess
+
+    /** Paket terpasang (paketnya harus terdaftar di `<queries>`). */
+    fun paketAda(context: Context, paket: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(paket, 0) }.isSuccess
+
+    /** true bila HP ini punya salah satu layar Autostart mereknya (mis. false di ROM kustom). */
+    fun layarAutostartAda(context: Context): Boolean = kandidatHpIni().any { ada(context, it) }
+
+    /** Membuka layar Autostart pabrikan; false bila tidak ada atau tidak boleh dibuka aplikasi lain. */
+    fun bukaLayarAutostart(context: Context): Boolean = kandidatHpIni().filter { ada(context, it) }.any { k ->
+        runCatching {
+            context.startActivity(
+                Intent().setComponent(ComponentName(k.paket, k.kelas)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { Log.d(TAG, "Layar Autostart tidak bisa dibuka: ${k.kelas}") }.isSuccess
     }
 
-    /**
-     * Membuka layar sistem Android agar pengguna bisa "Ignore Battery Optimizations".
-     */
-    fun requestIgnoreBatteryOptimizations(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                val intent = Intent().apply {
-                    action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                    data = Uri.parse("package:${context.packageName}")
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                context.startActivity(intent)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to launch battery optimization request", e)
-                try {
-                    // Fallback to general battery optimization settings
-                    val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                    fallbackIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    context.startActivity(fallbackIntent)
-                } catch (e2: Exception) {
-                    Log.e(TAG, "Fallback battery optimization failed", e2)
-                }
-            }
-        }
-    }
-
-    /**
-     * Membuka layar AutoStart/Startup Manager bawaan pabrik Tiongkok (Xiaomi, Oppo, Vivo, dll).
-     * Mengembalikan true jika berhasil menemukan layarnya, false jika tidak didukung.
-     */
-    fun openAutoStartSettings(context: Context): Boolean {
-        val intents = mutableListOf<Intent>()
-        
-        // Xiaomi
-        intents.add(Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")))
-        
-        // Oppo
-        intents.add(Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")))
-        intents.add(Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity")))
-        intents.add(Intent().setComponent(ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")))
-        
-        // Vivo
-        intents.add(Intent().setComponent(ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")))
-        intents.add(Intent().setComponent(ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")))
-        intents.add(Intent().setComponent(ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.PurviewTabActivity")))
-        
-        // Letv
-        intents.add(Intent().setComponent(ComponentName("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity")))
-        
-        // Honor/Huawei
-        intents.add(Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity")))
-        intents.add(Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")))
-        
-        // Asus
-        intents.add(Intent().setComponent(ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.entry.FunctionActivity")).setData(Uri.parse("mobilemanager://function/entry/AutoStart")))
-        
-        // Infinix / Tecno (XOS)
-        intents.add(Intent().setComponent(ComponentName("com.transsion.phonemaster", "com.cyin.himgr.widget.activity.MainSettingLaunchActivity")))
-        
-        val pm = context.packageManager
-        for (intent in intents) {
-            val list = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            if (list.isNotEmpty()) {
-                try {
-                    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    context.startActivity(intent)
-                    return true
-                } catch (e: Exception) {
-                    Log.e(TAG, "Gagal membuka layar AutoStart: ${intent.component}", e)
-                }
-            }
-        }
-        return false
-    }
+    /** Aplikasi ini dikecualikan dari pengoptimalan baterai Android (Doze). */
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean =
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(context.packageName)
 }

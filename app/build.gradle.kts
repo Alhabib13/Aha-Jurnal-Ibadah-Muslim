@@ -36,10 +36,10 @@ android {
 
     defaultConfig {
         applicationId = "com.Islamic.Aha"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.0"
         val forceDebugAppCheck = providers
             .gradleProperty("FORCE_APPCHECK_DEBUG")
             .orNull
@@ -151,6 +151,9 @@ dependencies {
     // Navigation Compose
     implementation("androidx.navigation:navigation-compose:2.8.5")
 
+    // Widget layar utama (Jetpack Glance)
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+
     // WorkManager
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
@@ -174,6 +177,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-appcheck-playintegrity")
     debugImplementation("com.google.firebase:firebase-appcheck-debug")
 
@@ -185,6 +189,8 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("app.cash.turbine:turbine:1.0.0")
     testImplementation("io.mockk:mockk:1.13.13")
+    // org.json asli untuk tes unit (android.jar hanya berisi stub). Tidak masuk APK.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation("androidx.room:room-testing:2.7.1")
     androidTestImplementation(libs.androidx.espresso.core)

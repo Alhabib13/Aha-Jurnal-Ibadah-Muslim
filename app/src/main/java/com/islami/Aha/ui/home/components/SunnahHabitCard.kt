@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -48,13 +50,22 @@ fun SunnahHabitCard(
     sunnahHabit: SunnahHabit,
     onToggleComplete: () -> Unit = {},
     onToggleReminder: () -> Unit = {},
-    onDelete: () -> Unit = {}
+    onDelete: () -> Unit = {},
+    currentTime: String = "",
+    tertinggal: Boolean = false,
+    /** null = kartu tanpa tombol Tertinggal. */
+    onTertinggal: (() -> Unit)? = null,
+    onBatalTertinggal: () -> Unit = {},
+    /** P1: "HH.MM" jendela waktunya terbuka; non-null = kartu terkunci (ketukan hanya memberi tahu). */
+    terbukaPukul: String? = null
 ) {
+    val terkunci = terbukaPukul != null && !sunnahHabit.isCompletedToday
     val completionStateDescription = if (sunnahHabit.isCompletedToday) {
         stringResource(R.string.home_completed_cd)
     } else {
         stringResource(R.string.home_not_completed_cd)
     }
+    val context = LocalContext.current
     val backgroundColor = if (sunnahHabit.isCompletedToday) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
     val checkScale = if (sunnahHabit.isCompletedToday) 1f else 0.8f
 
@@ -119,6 +130,17 @@ fun SunnahHabitCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (terkunci) TeksTerbukaPukul(terbukaPukul!!)
+                if (onTertinggal != null && !terkunci) {
+                    AksiTertinggal(
+                        selesai = sunnahHabit.isCompletedToday,
+                        waktu = sunnahHabit.reminderTime,
+                        currentTime = currentTime,
+                        tertinggal = tertinggal,
+                        onTertinggal = onTertinggal,
+                        onBatal = onBatalTertinggal
+                    )
+                }
                 if (sunnahHabit.reminderEnabled && sunnahHabit.reminderTime != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -144,10 +166,11 @@ fun SunnahHabitCard(
                     .scale(checkScale)
                     .clip(CircleShape)
                     .then(
-                        if (sunnahHabit.isCompletedToday) {
-                            Modifier.background(InfoBlue, CircleShape)
-                        } else {
-                            Modifier.border(2.dp, InfoBlue, CircleShape)
+                        when {
+                            sunnahHabit.isCompletedToday -> Modifier.background(InfoBlue, CircleShape)
+                            tertinggal -> Modifier.background(MerahTertinggal, CircleShape)
+                            terkunci -> Modifier.border(2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
+                            else -> Modifier.border(2.dp, InfoBlue, CircleShape)
                         }
                     )
                     .semantics {
@@ -159,17 +182,26 @@ fun SunnahHabitCard(
                         role = Role.Checkbox,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { onToggleComplete() },
+                    ) {
+                        when {
+                            terkunci -> android.widget.Toast.makeText(
+                                context, teksPesanTerkunci(sunnahHabit.name, terbukaPukul!!), android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                            tertinggal -> peringatkanTertinggal(context)
+                            else -> onToggleComplete()
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                if (sunnahHabit.isCompletedToday) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = stringResource(R.string.home_completed_cd),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                if (terkunci) Icon(
+                    androidx.compose.material.icons.Icons.Default.Lock, contentDescription = "Terbuka pukul $terbukaPukul",
+                    tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp)
+                ) else IsiLingkaran(
+                    selesai = sunnahHabit.isCompletedToday,
+                    tertinggal = tertinggal,
+                    ukuran = 18.dp,
+                    warnaIkon = MaterialTheme.colorScheme.onPrimary
+                )
             }
         }
     }

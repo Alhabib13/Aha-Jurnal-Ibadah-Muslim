@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -72,16 +73,102 @@ class HomeViewModel @Inject constructor(
     private val completionSyncRepository: CompletionSyncRepository,
     private val authRepository: AuthRepository,
     private val researchLogRepository: com.islami.Aha.data.research.ResearchLogRepository,
-    private val tilawahState: com.islami.Aha.data.research.TilawahStateRepository
+    private val tilawahState: com.islami.Aha.data.research.TilawahStateRepository,
+    private val dzikirHabitRepository: com.islami.Aha.data.dzikir.DzikirHabitRepository,
+    private val defaultHabitCompletion: com.islami.Aha.data.repository.DefaultHabitCompletionRepository
 ) : ViewModel() {
     companion object {
+        private const val KEY_PILIH_KOTA_DITAWARKAN = "pilih_kota_jadwal_ditawarkan"
+        /** Kota pilihan untuk jadwal (hanya tampilan; titiknya disimpan sebagai lokasi jadwal di HP). */
+        private const val KEY_KOTA_JADWAL = "kota_jadwal_pilihan"
+        /**
+         * Kartu "Lengkapi profil penelitian" tampil bila: setuju ikut penelitian (dengan atau tanpa
+         * login), jenis kelamin / usia / kesibukan masih kosong, dan tidak sedang ditunda ("Nanti" =
+         * 7 hari). Tanpa jenis kelamin profil penelitian tidak bisa dibuat, sehingga catatannya
+         * tertahan di HP dan responden tidak masuk dataset.
+         */
+        fun perluLengkapiProfil(
+            genderKosong: Boolean,
+            setujuPenelitian: Boolean?,
+            /** Paket 3: umur angka (pengguna lama yang baru punya rentang ditanya lagi). */
+            umur: Int?,
+            status: com.islami.Aha.util.StatusAktivitas?,
+            hariIni: Long,
+            ditundaSampai: Long,
+            perluKonfirmasiGender: Boolean = false
+        ): Boolean = hariIni >= ditundaSampai && (
+            // Pengguna dari v1.1.1: jenis kelamin ditegaskan sekali sebelum dikunci.
+            perluKonfirmasiGender ||
+                (setujuPenelitian == true && (genderKosong || umur == null || status == null))
+            )
+
+        /**
+         * R6.2: "Apa yang membuat ... tertinggal?" ditanyakan untuk SEMUA sholat wajib (Subuh, Dzuhur/Jumat, Ashar,
+         * Maghrib, Isya), baik sesudah tombol Tertinggal maupun sesudah menjawab qadha ([perlu] = true).
+         */
+        fun pertanyaanAlasan(habit: Habit, detail: String?, perlu: Boolean): PertanyaanSholat? =
+            if (perlu && detail != null && com.islami.Aha.data.jadwal.JendelaSholat.terkaitSholat(detail) != null) {
+                PertanyaanSholat.Alasan(habit)
+            } else null
+
+        /** Q2: pop-up "Lengkapi data penelitian": paling banyak [POPUP_DATA_MAKS] kali, jeda [POPUP_DATA_JEDA_HARI] hari. */
+        const val POPUP_DATA_MAKS = 3
+        const val POPUP_DATA_JEDA_HARI = 3L
+        private const val KEY_POPUP_DATA_JUMLAH = "popup_data_penelitian_jumlah"
+        private const val KEY_POPUP_DATA_TERAKHIR = "popup_data_penelitian_terakhir_ms"
+
+        /**
+         * Q2: peserta yang sudah setuju (biasanya dari versi lama) tetapi umur atau domisili kab/kota masih kosong.
+         * Tampil pertama kali langsung; setelah "Nanti" paling cepat 3 hari lagi; paling banyak 3 kali.
+         */
+        /** R6.1: nama data penelitian yang masih kosong, urut seperti di layar. */
+        fun dataPenelitianKosong(umur: Int?, status: com.islami.Aha.util.StatusAktivitas?, kabkota: String?): List<String> =
+            listOfNotNull("umur".takeIf { umur == null }, "kesibukan".takeIf { status == null }, "kab/kota".takeIf { kabkota.isNullOrBlank() })
+
+        fun perluPopUpDataPenelitian(
+            setuju: Boolean?,
+            umur: Int?,
+            domisiliKabkota: String?,
+            jumlahTampil: Int,
+            terakhirTampilMs: Long,
+            nowMs: Long
+        ): Boolean = setuju == true && (umur == null || domisiliKabkota.isNullOrBlank()) &&
+            jumlahTampil < POPUP_DATA_MAKS &&
+            (jumlahTampil == 0 || nowMs - terakhirTampilMs >= POPUP_DATA_JEDA_HARI * 24 * 60 * 60 * 1000)
+
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_USER_NAME = "user_name"
-        private const val KEY_LAST_DAILY_RESET = "last_daily_reset"
+        private const val KEY_LENGKAPI_PROFIL_DITUNDA = "lengkapi_profil_ditunda_sampai"
+        /** Kartu "Ikut penelitian" disembunyikan sampai hari ini ("Nanti" di kartu = 7 hari). */
+        private const val KEY_AJAKAN_KARTU_DITUNDA = "ajakan_penelitian_kartu_ditunda_sampai"
+        /** Bottom sheet ajakan: berapa kali sudah tampil, dan disembunyikan sampai hari ini. */
+        private const val KEY_AJAKAN_SHEET_JUMLAH = "ajakan_penelitian_sheet_jumlah"
+        private const val KEY_AJAKAN_SHEET_DITUNDA = "ajakan_penelitian_sheet_ditunda_sampai"
+        /** Bottom sheet ajakan paling banyak muncul sekian kali; setelah itu hanya kartu. */
+        const val AJAKAN_SHEET_MAKS = 3
+        /** "Nanti saja" (atau menutup sheet) menunda sekian hari. */
+        const val AJAKAN_SHEET_TUNDA_HARI = 3L
+
+        /**
+         * Ajakan penelitian untuk pengguna ini, atau null: belum memutuskan (dan umurnya tidak diketahui
+         * kurang dari 18) -> [AjakanPenelitian.IKUT]; peserta yang belum punya umur -> LENGKAPI_UMUR.
+         * Yang menolak tidak diajak lagi (bisa ikut dari Privasi & Data).
+         */
+        fun jenisAjakan(setuju: Boolean?, umurBoleh: Boolean, umur: Int?): AjakanPenelitian? = when {
+            setuju == null && umurBoleh -> AjakanPenelitian.IKUT
+            setuju == true && umur == null -> AjakanPenelitian.LENGKAPI_UMUR
+            else -> null
+        }
+
+        /** Bottom sheet boleh muncul? Belum [AJAKAN_SHEET_MAKS] kali dan tidak sedang ditunda. */
+        fun bolehTampilSheet(jumlah: Int, ditundaSampai: Long, hariIni: Long): Boolean =
+            jumlah < AJAKAN_SHEET_MAKS && hariIni >= ditundaSampai
         private const val KEY_PRAYER_TIME_SOURCE = "prayer_time_source"
         private const val KEY_PRAYER_TIME_LAST_SYNC_AT = "prayer_time_last_sync_at"
         private const val PRAYER_TIME_SOURCE_DEFAULT = "DEFAULT"
         private const val PRAYER_TIME_SOURCE_API = "API"
+        /** Dihitung di HP dari lokasi terakhir (offline, belum ada jadwal tersimpan). */
+        private const val PRAYER_TIME_SOURCE_LOKAL = "LOKAL"
         private const val TIME_UPDATE_INTERVAL_MS = 60_000L
         private const val ISLAMIC_CONTENT_ROTATE_INTERVAL_MS = 60_000L
         private const val LOCATION_REFRESH_MIN_INTERVAL_MS = 30_000L
@@ -90,6 +177,9 @@ class HomeViewModel @Inject constructor(
         private const val DEFAULT_OFFLINE_NOTICE =
             "Mode offline aktif. Data cloud akan disinkronkan saat koneksi stabil."
         private val HHMM_REGEX = Regex("^\\d{2}:\\d{2}$")
+        /** Imsak & Terbit terakhir dari API jadwal (sinkron lokasi). */
+        private const val KEY_JADWAL_IMSAK = "jadwal_imsak"
+        private const val KEY_JADWAL_TERBIT = "jadwal_terbit"
     }
 
     private var hasFetchedInitialCloudData = false
@@ -105,6 +195,16 @@ class HomeViewModel @Inject constructor(
                 refreshAuthState()
             }
         }
+
+    // Dideklarasikan sebelum init: kolektor Mode Cuti di init bisa langsung berjalan (Main.immediate).
+    private val modeCutiMutex = kotlinx.coroutines.sync.Mutex()
+    private var antreanTanyaHaid: List<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu> = emptyList()
+
+    // Dideklarasikan SEBELUM init: init memanggil refreshLocation(), yang bisa langsung memakai jadwal
+    // tersimpan (properti yang dideklarasikan sesudah init masih null saat itu -> NPE).
+    private val jadwalTersimpan by lazy { com.islami.Aha.data.jadwal.JadwalSholatTersimpan(sharedPreferences) }
+    /** Q4: habit bawaan yang dicatat untuk malam sebelumnya (diisi hitungKunciKartu). Sebelum init: lihat atas. */
+    private val tanggalDefaultBaru = mutableMapOf<Int, String>()
 
     init {
         featureConfigRepository.refresh()
@@ -123,6 +223,8 @@ class HomeViewModel @Inject constructor(
                 researchLogRepository.restoreFromCloudIfNeeded()
             )
             tilawahState.syncOnLogin()
+            dzikirHabitRepository.syncOnLogin()
+            researchLogRepository.pulihkanProfilDariServer()
             researchLogRepository.scheduleUpload()
             syncTodayCompletionsToUiState()
             val firstIssue = syncStatuses.firstOrNull { it.hasIssue }?.userMessage
@@ -134,10 +236,33 @@ class HomeViewModel @Inject constructor(
         }
         loadHabits()
         observeResearchIbadah()
-        _uiState.update { it.copy(showResearchNotice = !researchLogRepository.isNoticeAcknowledged()) }
+        launchSafely("leburDzikirSetelahSholat") { dzikirHabitRepository.leburDzikirSetelahSholat() }
+        hitungLengkapiProfil()
         startPeriodicHomeUpdates()
+        perbaruiDomisiliGps()
         loadDailyIslamicContent()
         
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                UserPreferencesManager.ageRange,
+                UserPreferencesManager.umur,
+                UserPreferencesManager.statusAktivitas,
+                UserPreferencesManager.gender
+            ) { _, _, _, _ -> }.collect { hitungLengkapiProfil() }
+        }
+
+        // Mode Cuti per jam (Paket 2) -> baris "udzur" per waktu sholat: disamakan setiap status Mode Cuti,
+        // tanggal haid, atau jenis kelamin berubah (termasuk saat aplikasi dibuka), lalu tiap menit selama
+        // Mode Cuti aktif (lihat updateCurrentTimeAndPrayerInfo).
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                UserPreferencesManager.haidhDates,
+                UserPreferencesManager.gender,
+                UserPreferencesManager.isHaidhMode
+            ) { _, _, _ -> }
+                .collect { jalankanSinkronModeCuti() }
+        }
+
         // showGenderPrompt logic removed as requested
         viewModelScope.launch {
             UserPreferencesManager.isJumatEnabled.collect { enabled ->
@@ -146,7 +271,7 @@ class HomeViewModel @Inject constructor(
         }
         viewModelScope.launch {
             UserPreferencesManager.isHaidhMode.collect { enabled ->
-                _uiState.update { it.copy(isHaidhMode = enabled) }
+                _uiState.update { it.denganModeCuti(enabled) }
             }
         }
         viewModelScope.launch {
@@ -246,6 +371,12 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun restorePrayerTimeSyncState() {
+        _uiState.update {
+            it.copy(
+                jadwalImsak = sharedPreferences.getString(KEY_JADWAL_IMSAK, null).orEmpty(),
+                jadwalTerbit = sharedPreferences.getString(KEY_JADWAL_TERBIT, null).orEmpty()
+            )
+        }
         val source = sharedPreferences.getString(
             KEY_PRAYER_TIME_SOURCE,
             PRAYER_TIME_SOURCE_DEFAULT
@@ -311,16 +442,54 @@ class HomeViewModel @Inject constructor(
                 val formattedTime = formatter.format(Date(lastSyncAtMs))
                 "Jadwal sholat: sinkron $formattedTime"
             }
+        } else if (source == PRAYER_TIME_SOURCE_LOKAL) {
+            "Jadwal sholat: dihitung di HP (offline)"
         } else {
-            "Jadwal sholat: Default lokal"
+            "Jadwal sholat: perkiraan zona waktu HP"
         }
     }
+
+    private fun markPrayerTimeComputedLocally() {
+        sharedPreferences.edit().putString(KEY_PRAYER_TIME_SOURCE, PRAYER_TIME_SOURCE_LOKAL).apply()
+        _uiState.update {
+            it.copy(
+                prayerTimeSource = PRAYER_TIME_SOURCE_LOKAL,
+                prayerTimeStatusText = buildPrayerTimeStatusText(PRAYER_TIME_SOURCE_LOKAL, it.prayerTimeLastSyncAtMs)
+            )
+        }
+    }
+
+
+    /**
+     * Tanpa lokasi saat ini (izin ditolak / GPS mati / lokasi belum pernah ada): pakai jadwal
+     * tersimpan atau hitungan lokal dari lokasi terakhir. Mengembalikan false bila keduanya tidak ada.
+     */
+    private suspend fun terapkanJadwalTanpaLokasi(): Boolean {
+        // P2.1: tanpa lokasi & kota pilihan = jadwal perkiraan zona HP (lengkap, termasuk terbit), bukan jam bawaan.
+        val hasil = jadwalTersimpan.untukTanggalAtauPerkiraan(com.islami.Aha.util.DateUtils.hariIni())
+        terapkanJadwal(hasil.jadwal.keFardhuTimes())
+        when (hasil.sumber) {
+            com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.HITUNG_LOKAL -> markPrayerTimeComputedLocally()
+            com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.PERKIRAAN -> markPrayerTimeUsingDefault()
+            com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.TERSIMPAN -> Unit
+        }
+        updateCurrentTimeAndPrayerInfo()
+        return true
+    }
+
+    private fun com.islami.Aha.data.jadwal.JadwalHari.keFardhuTimes() = PrayerTimeApiService.FardhuTimes(
+        imsak = imsak, subuh = subuh, dzuhur = dzuhur, ashar = ashar, maghrib = maghrib, isya = isya, terbit = terbit
+    )
 
     private fun seedDataIfNeeded() {
         launchSafely("seedDataIfNeeded") {
             val count = habitDao.getHabitCount()
             if (count == 0) {
                 habitDao.insertAll(resolveDefaultHabits())
+                // Pertama dibuka: jam bawaan seed baru masuk SETELAH jadwal diterapkan (seed menunggu Firestore),
+                // sehingga sebagian kartu memakai jam bawaan. Terapkan ulang jadwal tanggal ini (P3, 23 Nov 2026).
+                if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context)) terapkanJadwalTanpaLokasi()
+                else refreshLocation(force = true)
             }
             ensureFardhuTimesFallback()
             sharedPreferences.edit().putBoolean("hasSeeded", true).apply()
@@ -525,9 +694,101 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Paket 1: jendela waktu sholat & dzikir setelah sholat hari ini (dari jadwal tersimpan / hitung lokal). */
+    private fun muatJendelaSholat() {
+        val today = DateUtils.getTodayKey()
+        val detail = listOf(
+            com.islami.Aha.data.research.ResearchSchema.Detail.SUBUH,
+            com.islami.Aha.data.research.ResearchSchema.Detail.DZUHUR,
+            com.islami.Aha.data.research.ResearchSchema.Detail.JUMAT,
+            com.islami.Aha.data.research.ResearchSchema.Detail.ASHAR,
+            com.islami.Aha.data.research.ResearchSchema.Detail.MAGHRIB,
+            com.islami.Aha.data.research.ResearchSchema.Detail.ISYA
+        )
+        val sholat = detail.mapNotNull { d -> researchLogRepository.jendelaSholat(d, today)?.let { d to it } }.toMap()
+        val dzikir = detail.mapNotNull { d -> researchLogRepository.jendelaDzikirSetelah(d, today)?.let { d to it } }.toMap()
+        val now = System.currentTimeMillis()
+        val (kunci, tanggalSunnah) = hitungKunciKartu(_uiState.value, today, now)
+        val perkiraan = runCatching {
+            researchLogRepository.sumberJadwal(java.time.LocalDate.parse(today)) ==
+                com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.PERKIRAAN
+        }.getOrDefault(false)
+        _uiState.update {
+            it.copy(
+                jendelaSholat = sholat, jendelaDzikirSetelah = dzikir, nowMs = now,
+                kunciKartu = kunci, tanggalSunnah = tanggalSunnah, jadwalPerkiraan = perkiraan,
+                tanggalDefault = tanggalDefaultBaru.toMap(),
+                selesaiMalam = it.selesaiMalam.filter { id -> id in tanggalDefaultBaru }.toSet(),
+                tawarkanPilihKota = perkiraan && !sharedPreferences.getBoolean(KEY_PILIH_KOTA_DITAWARKAN, false)
+            )
+        }
+        muatSelesaiMalam(tanggalDefaultBaru.toMap())
+    }
+
+    /**
+     * P1: kartu yang jendela waktunya belum terbuka (kunci -> saat terbuka) dan tanggal pencatatan sunnah
+     * yang bukan hari ini. Aturannya di [com.islami.Aha.data.jadwal.JendelaIbadah]; repository juga menolak.
+     */
+
+    /** Q4: status catatan malam sebelumnya untuk kartu di [HomeUiState.tanggalDefault] (dibaca dari Room). */
+    private fun muatSelesaiMalam(tanggal: Map<Int, String>) {
+        if (tanggal.isEmpty()) return
+        launchSafely("muatSelesaiMalam") {
+            val selesai = tanggal.filter { (id, t) -> defaultHabitCompletion.isCompletedOn(id, t) }.keys
+            _uiState.update { it.copy(selesaiMalam = selesai) }
+        }
+    }
+
+    private fun hitungKunciKartu(s: HomeUiState, today: String, now: Long): Pair<Map<String, Long>, Map<String, String>> {
+        val kunci = mutableMapOf<String, Long>()
+        val tanggalSunnah = mutableMapOf<String, String>()
+        tanggalDefaultBaru.clear()
+        fun catat(k: String, slot: com.islami.Aha.data.research.IbadahSlot?, tanggal: String) {
+            val st = researchLogRepository.kunciWaktu(slot, tanggal, now)
+            if (st is com.islami.Aha.data.jadwal.JendelaIbadah.Status.Terkunci) st.bukaMs?.let { kunci[k] = it }
+        }
+        s.allHabits.forEach { h ->
+            val slot = com.islami.Aha.data.research.ResearchMapping.fromDefaultHabit(h.name, h.category)
+            val tanggal = researchLogRepository.tanggalPencatatan(slot, now)
+            if (tanggal != today) tanggalDefaultBaru[h.id] = tanggal
+            catat("default_${h.id}", slot, tanggal)
+        }
+        s.sunnahHabits.forEach { h ->
+            val slot = com.islami.Aha.data.research.ResearchMapping.fromSunnahHabit(h.name, h.category.name)
+            val tanggal = researchLogRepository.tanggalPencatatan(slot, now)
+            if (tanggal != today) tanggalSunnah[h.id] = tanggal
+            catat("sunnah_${h.id}", slot, tanggal)
+        }
+        s.dzikirHabits.forEach { d ->
+            catat("dzikir_${d.id}", com.islami.Aha.data.research.IbadahSlot(com.islami.Aha.data.research.ResearchSchema.Jenis.DZIKIR, d.slug, null), today)
+        }
+        return kunci to tanggalSunnah
+    }
+
+    /** P2.1: tawaran "Pilih kota untuk jadwal sholat" ditutup (dipilih atau dilewati); tidak ditawarkan lagi. */
+    fun tutupTawaranPilihKota() {
+        sharedPreferences.edit().putBoolean(KEY_PILIH_KOTA_DITAWARKAN, true).apply()
+        _uiState.update { it.copy(tawarkanPilihKota = false) }
+    }
+
+    /** P2.1: kota pilihan untuk jadwal sholat (hanya di HP, tidak dikirim). */
+    fun pilihKotaJadwal(provinsi: String, kabkota: String) {
+        val titik = com.islami.Aha.data.domisili.WilayahIndonesia.muat(context).titik(provinsi, kabkota) ?: return
+        jadwalTersimpan.catatLokasi(titik.lat, titik.lon)
+        sharedPreferences.edit().putString(KEY_KOTA_JADWAL, "$kabkota, $provinsi").apply()
+        tutupTawaranPilihKota()
+        launchSafely("terapkanJadwalKotaPilihan") {
+            terapkanJadwalTanpaLokasi()
+            updateCurrentTimeAndPrayerInfo()
+        }
+    }
+
     private fun updateCurrentTimeAndPrayerInfo() {
+        runCatching { muatJendelaSholat() }.onFailure { runCatching { com.islami.Aha.util.logCrashlyticsSafe(it) } }
+        if (perluSinkronModeCutiTiapMenit(System.currentTimeMillis())) viewModelScope.launch { jalankanSinkronModeCuti() }
         val now = Calendar.getInstance()
         val prayerInfo = calculateNextPrayerInfo(now, _uiState.value.allHabits)
+        val berikutnya = sholatBerikutnya(now, _uiState.value.allHabits)
         val newCurrentTime = getCurrentTimeFormatted()
         _uiState.update { current ->
             val nextRamadanStatus = resolveRamadanStatusText(
@@ -542,6 +803,8 @@ class HomeViewModel @Inject constructor(
                 current.nextPrayerName == prayerInfo.first &&
                 current.nextPrayerTimeRemaining == prayerInfo.second &&
                 current.nextPrayerProgress == prayerInfo.third &&
+                current.nextPrayerMenit == (berikutnya?.third ?: -1) &&
+                current.nextPrayerJam == berikutnya?.second.orEmpty() &&
                 current.ramadanStatusText == nextRamadanStatus
             ) {
                 current
@@ -551,6 +814,8 @@ class HomeViewModel @Inject constructor(
                     nextPrayerName = prayerInfo.first,
                     nextPrayerTimeRemaining = prayerInfo.second,
                     nextPrayerProgress = prayerInfo.third,
+                    nextPrayerJam = berikutnya?.second.orEmpty(),
+                    nextPrayerMenit = berikutnya?.third ?: -1,
                     ramadanStatusText = nextRamadanStatus
                 )
             }
@@ -632,37 +897,87 @@ class HomeViewModel @Inject constructor(
     }
 
     fun toggleHabitCompletion(habit: Habit) {
-        viewModelScope.launch {
-            val originalHabit = habitDao.getHabitById(habit.id) ?: return@launch
-            val willComplete = !habit.isCompleted
-            val updatedHabit = originalHabit.copy(isCompleted = willComplete)
-            val todayKey = DateUtils.getTodayKey()
-            val habitKey = "default_${habit.id}"
-            val record = HabitCompletionRecord(
-                habitKey = habitKey,
-                dateKey = todayKey,
-                category = habit.category,
-                source = "DEFAULT"
-            )
-            val researchSlot = com.islami.Aha.data.research.ResearchLogRepository
-                .slotForDefaultHabit(originalHabit.name, originalHabit.category)
-            appDatabase.withTransaction {
-                habitDao.updateHabit(updatedHabit)
-                if (willComplete) {
-                    habitCompletionDao.insert(record)
-                    researchLogRepository.recordDikerjakan(researchSlot, todayKey)
-                } else {
-                    habitCompletionDao.deleteByHabitAndDate(habitKey, todayKey)
-                    researchLogRepository.remove(researchSlot, todayKey)
+        // P1: kartu yang jendela waktunya belum terbuka (repository juga menolak).
+        if (!habit.isCompleted) _uiState.value.terbukaPukul(habit)?.let { jam ->
+            showSnackbar(com.islami.Aha.ui.home.components.teksPesanTerkunci(habit.name.removePrefix("Sholat "), jam))
+            return
+        }
+        val state = _uiState.value
+        if (!habit.isCompleted && state.detailSholat(habit) != null) {
+            when (state.copy(nowMs = System.currentTimeMillis()).posisiSholat(habit)) {
+                // UI sudah mengunci kartu; pengaman bila menit berganti di antara render dan ketukan.
+                com.islami.Aha.data.jadwal.JendelaSholat.Posisi.BELUM_MASUK -> {
+                    showSnackbar("Waktu ${habit.name.removePrefix("Sholat ")} belum masuk")
+                    return
                 }
+                com.islami.Aha.data.jadwal.JendelaSholat.Posisi.SUDAH_HABIS -> {
+                    _uiState.update { it.copy(pertanyaanSholat = PertanyaanSholat.Terlambat(habit)) }
+                    return
+                }
+                else -> Unit
             }
-            researchLogRepository.scheduleUpload()
-            // Sync ke Firestore (fire-and-forget, gagal → tetap tersimpan lokal)
-            val syncStatus = if (willComplete) {
-                completionSyncRepository.syncAdd(record)
+        }
+        centangSholat(habit, jawabanTerlambat = null)
+    }
+
+    /** Paket 1: jawaban "Kapan kamu sholat ...?" (dicatat_terlambat / qadha). Qadha lanjut ke pertanyaan alasan. */
+    fun jawabSholatTerlambat(habit: Habit, jawaban: String) {
+        val qadha = jawaban == com.islami.Aha.data.research.ResearchSchema.KeteranganWaktu.QADHA
+        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, _uiState.value.detailSholat(habit), qadha)) }
+        centangSholat(habit, jawabanTerlambat = jawaban)
+    }
+
+    /** Paket 1: jawaban alasan (sesudah Tertinggal atau qadha); null = dilewati. */
+    fun jawabAlasanTertinggal(habit: Habit, alasan: String?) {
+        _uiState.update { it.copy(pertanyaanSholat = null) }
+        if (alasan == null) return
+        viewModelScope.launch { defaultHabitCompletion.setAlasanTertinggal(habit.id, DateUtils.getTodayKey(), alasan) }
+    }
+
+    fun tutupPertanyaanSholat() {
+        _uiState.update { it.copy(pertanyaanSholat = null) }
+    }
+
+    /** Paket 1: cara sholat diganti di kartu yang sudah dicentang (juga jadi bawaan berikutnya). */
+    fun gantiCaraSholat(habit: Habit, cara: String) {
+        viewModelScope.launch { defaultHabitCompletion.setCaraSholat(habit.id, DateUtils.getTodayKey(), cara) }
+    }
+
+    /** Paket 1: tombol "+ Dzikir setelah sholat"; [catat] = false membatalkan. */
+    fun dzikirSetelahSholat(habit: Habit, catat: Boolean) {
+        viewModelScope.launch {
+            val ok = defaultHabitCompletion.dzikirSetelahSholat(habit.id, DateUtils.getTodayKey(), catat)
+            if (ok) showSnackbar(if (catat) "Dzikir setelah ${habit.name.removePrefix("Sholat ")} dicatat" else "Dzikir setelah sholat dibatalkan")
+        }
+    }
+
+    private fun centangSholat(habit: Habit, jawabanTerlambat: String?) {
+        viewModelScope.launch {
+            // Q4: Tarawih 00.00-Subuh dicatat untuk malam sebelumnya (seperti Tahajud/Witir).
+            val tanggal = _uiState.value.tanggalDefault[habit.id] ?: DateUtils.getTodayKey()
+            val willComplete = if (habit.id in _uiState.value.tanggalDefault) !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
+            else !habit.isCompleted
+            // Jalur yang sama dengan tombol "Sudah" di notifikasi (DefaultHabitCompletionRepository).
+            val sumber = if (willComplete) {
+                com.islami.Aha.util.NotifikasiSesi.sumberUntuk(
+                    com.islami.Aha.data.repository.DefaultHabitCompletionRepository.habitKey(habit.id), DateUtils.getTodayKey()
+                )
             } else {
-                completionSyncRepository.syncDelete(habitKey, todayKey)
+                com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
             }
+            val hasil = defaultHabitCompletion.setCompleted(
+                habit.id, willComplete, sumber,
+                dateKey = tanggal,
+                jawabanTerlambat = jawabanTerlambat,
+                caraSholat = if (willComplete) researchLogRepository.caraSholatTerakhir() else null,
+                // Ajakan tampil begitu tersimpan di HP, tidak menunggu sinkronisasi.
+                onTersimpanLokal = { if (willComplete) setelahMencentang() }
+            ) ?: return@launch
+            if (willComplete) com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
+            if (habit.id in _uiState.value.tanggalDefault) _uiState.update {
+                it.copy(selesaiMalam = if (willComplete) it.selesaiMalam + habit.id else it.selesaiMalam - habit.id)
+            }
+            val syncStatus = hasil.syncStatus
             if (syncStatus.hasIssue) {
                 showSyncNotice(syncStatus.userMessage ?: DEFAULT_OFFLINE_NOTICE)
             }
@@ -673,9 +988,56 @@ class HomeViewModel @Inject constructor(
                     "${habit.name} dibatalkan dari selesai"
                 }
             )
-            // Jadwalkan offline queue: jika sync gagal (offline), worker akan
-            // mengupload ulang saat koneksi tersedia — bahkan setelah app restart.
-            scheduleSyncCompletionsWork()
+        }
+    }
+
+    /** Tombol "Tertinggal" di kartu sholat wajib Beranda (sumber buka_aplikasi). */
+    fun tandaiTertinggal(habit: Habit) {
+        viewModelScope.launch {
+            val hariIni = DateUtils.getTodayKey()
+            val ok = defaultHabitCompletion.markTertinggal(
+                habit.id, hariIni, com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
+            )
+            if (!ok) return@launch
+            com.islami.Aha.util.TertinggalStore.tandai(context, habit.id)
+            showSnackbar("${habit.name.removePrefix("Sholat ")} ditandai tertinggal")
+            _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, it.detailSholat(habit), true)) }
+        }
+    }
+
+    /** Tombol "Tertinggal" di kartu habit sunnah/puasa buatan pengguna. */
+    fun tandaiTertinggalSunnah(habit: com.islami.Aha.domain.model.SunnahHabit) {
+        viewModelScope.launch {
+            if (sunnahHabitSharedViewModel.markTertinggal(habit.id)) showSnackbar("${habit.name} ditandai tertinggal")
+        }
+    }
+
+    fun batalkanTertinggalSunnah(habit: com.islami.Aha.domain.model.SunnahHabit) {
+        viewModelScope.launch {
+            if (sunnahHabitSharedViewModel.batalkanTertinggal(habit.id)) showSnackbar("Tanda tertinggal ${habit.name} dibatalkan")
+        }
+    }
+
+    fun batalkanTertinggal(habit: Habit) {
+        viewModelScope.launch {
+            if (!defaultHabitCompletion.batalkanTertinggal(habit.id, DateUtils.getTodayKey())) return@launch
+            com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
+            showSnackbar("Tanda tertinggal ${habit.name.removePrefix("Sholat ")} dibatalkan")
+        }
+    }
+
+    /** Hari Jumat (laki-laki): ganti slot tengah hari ke Dzuhur, atau kembali ke Jumat. */
+    fun gantiTengahHari(habit: Habit, keDzuhur: Boolean) {
+        viewModelScope.launch {
+            if (!defaultHabitCompletion.gantiTengahHari(habit.id, DateUtils.getTodayKey(), keDzuhur)) return@launch
+            com.islami.Aha.util.TertinggalStore.hapus(context, habit.id)
+            _uiState.update {
+                it.copy(
+                    detailTengahHariIni = if (keDzuhur) com.islami.Aha.data.research.ResearchSchema.Detail.DZUHUR
+                    else com.islami.Aha.data.research.ResearchSchema.Detail.JUMAT
+                )
+            }
+            showSnackbar(if (keDzuhur) "Hari ini dicatat sebagai Dzuhur" else "Hari ini dicatat sebagai Jumat")
         }
     }
 
@@ -685,16 +1047,31 @@ class HomeViewModel @Inject constructor(
     private fun observeResearchIbadah() {
         val jamFormat = java.text.SimpleDateFormat("HH.mm", java.util.Locale.forLanguageTag("id-ID"))
         viewModelScope.launch {
-            todayKeyFlow.flatMapLatest { today ->
-                researchLogRepository.observeDikerjakan(today, com.islami.Aha.data.research.ResearchSchema.Jenis.DZIKIR)
-            }.collect { rows ->
-                val details = rows.mapNotNull { it.namaDetail }.toSet()
-                _uiState.update {
-                    it.copy(
-                        dzikirPagiDone = com.islami.Aha.data.research.ResearchSchema.Detail.PAGI in details,
-                        dzikirPetangDone = com.islami.Aha.data.research.ResearchSchema.Detail.PETANG in details
+            val katalog = dzikirHabitRepository.katalog.associateBy { it.slug }
+            kotlinx.coroutines.flow.combine(
+                dzikirHabitRepository.observeAll(),
+                todayKeyFlow.flatMapLatest { today ->
+                    researchLogRepository.observeDikerjakan(today, com.islami.Aha.data.research.ResearchSchema.Jenis.DZIKIR)
+                },
+                todayKeyFlow
+            ) { habits, rows, today ->
+                habits.map { h ->
+                    val prefix = "${today}_${com.islami.Aha.data.research.ResearchSchema.Jenis.DZIKIR}_${h.slug}_${h.id}_"
+                    val sesi = rows.filter { it.slotKey.startsWith(prefix) }
+                    DzikirHabitUi(
+                        id = h.id,
+                        slug = h.slug,
+                        nama = h.namaDetailAsli?.takeIf { it.isNotBlank() } ?: katalog[h.slug]?.nama ?: h.slug,
+                        waktuLabel = dzikirWaktuLabel(h.waktuDzikir),
+                        waktu = h.waktuDzikir,
+                        targetHitungan = h.targetHitungan,
+                        sesiHariIni = sesi.size,
+                        jamTerakhir = sesi.mapNotNull { it.jamPencatatan }.maxOrNull()
+                            ?.let { jamFormat.format(java.util.Date(it)) }
                     )
                 }
+            }.collect { list ->
+                _uiState.update { it.copy(dzikirHabits = list) }
             }
         }
         viewModelScope.launch {
@@ -726,27 +1103,337 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            // Status semua catatan hari ini: tombol Tertinggal di kartu puasa & sunnah.
+            todayKeyFlow.flatMapLatest { today ->
+                researchLogRepository.observeHari(today).map { rows -> today to rows }
+            }.collect { (today, rows) ->
+                _uiState.update { s ->
+                    s.copy(statusSlotHariIni = rows.associate { it.slotKey to it.status }, tanggalStatus = today)
+                }
+            }
+        }
+        viewModelScope.launch {
+            // Status tiap sholat wajib hari ini (untuk tombol Tertinggal) dan slot tengah hari
+            // (Jumat/Dzuhur); dihitung ulang tiap catatan berubah, hari berganti, atau profil berubah.
+            kotlinx.coroutines.flow.combine(todayKeyFlow, UserPreferencesManager.isJumatEnabled) { today, _ -> today }
+                .flatMapLatest { today ->
+                    researchLogRepository.observeSemuaStatus(today, com.islami.Aha.data.research.ResearchSchema.Jenis.SHOLAT_WAJIB)
+                        .map { rows -> today to rows }
+                }
+                .collect { (today, rows) ->
+                    val status = rows.mapNotNull { r -> r.namaDetail?.let { it to r.status } }.toMap()
+                    val cara = rows.mapNotNull { r -> r.namaDetail?.let { d -> r.caraSholat?.let { d to it } } }.toMap()
+                    val keterangan = rows.mapNotNull { r -> r.namaDetail?.let { d -> r.keteranganWaktu?.let { d to it } } }.toMap()
+                    val tengahHari = defaultHabitCompletion.detailTengahHari(today)
+                    _uiState.update {
+                        it.copy(statusSholatHariIni = status, caraSholatHariIni = cara, keteranganSholatHariIni = keterangan, detailTengahHariIni = tengahHari)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            todayKeyFlow.flatMapLatest { today ->
+                researchLogRepository.observeDikerjakan(today, com.islami.Aha.data.research.ResearchSchema.Jenis.SHOLAT_WAJIB)
+            }.collect { rows ->
+                val jam = rows.mapNotNull { r ->
+                    val detail = r.namaDetail ?: return@mapNotNull null
+                    val ms = r.jamPencatatan ?: return@mapNotNull null
+                    detail to jamFormat.format(java.util.Date(ms))
+                }.toMap()
+                _uiState.update { it.copy(jamSholatDicatat = jam) }
+            }
+        }
+        viewModelScope.launch {
+            // Paket 1: dzikir setelah sholat yang dicatat dari kartu sholat hari ini.
+            todayKeyFlow.flatMapLatest { today ->
+                researchLogRepository.observeDikerjakan(today, com.islami.Aha.data.research.ResearchSchema.Jenis.DZIKIR)
+            }.collect { rows ->
+                val terkait = rows.mapNotNull { it.terkaitSholat }.toSet()
+                _uiState.update { it.copy(dzikirSetelahHariIni = terkait) }
+            }
+        }
+        viewModelScope.launch {
             researchLogRepository.observeLatestIqro().collect { row ->
                 val progress = row?.let { r ->
                     val jilid = r.jilid ?: return@let null
                     val halaman = r.jumlah ?: return@let null
-                    IqroProgressUi(jilid, halaman, r.tanggal)
+                    IqroProgressUi(jilid, halaman, r.tanggal, r.jamPencatatan?.let { jamFormat.format(java.util.Date(it)) }.orEmpty())
                 }
                 _uiState.update { it.copy(iqroProgress = progress) }
             }
         }
     }
 
-    fun acknowledgeResearchNotice() {
-        researchLogRepository.acknowledgeNotice()
-        _uiState.update { it.copy(showResearchNotice = false) }
+    /**
+     * Keputusan atas persetujuan penelitian (Setuju / Tidak). Fitur tetap berjalan apa pun pilihannya.
+     * Paket 3: setuju tanpa akun Google/email -> diminta menautkan akun dulu (catatan menunggu di HP).
+     */
+    fun decideResearchConsent(setuju: Boolean) {
+        researchLogRepository.setResearchConsent(setuju)
+        _uiState.update {
+            it.copy(tampilTautkanAkun = setuju && !researchLogRepository.akunBolehIkutPenelitian(), ajakanSheet = null)
+        }
+        if (setuju) perbaruiDomisiliGps()
+        hitungLengkapiProfil()
     }
 
-    fun toggleDzikir(detail: String) {
-        launchSafely("toggleDzikir") {
-            researchLogRepository.toggleDzikir(detail, todayKeyFlow.value)
-            researchLogRepository.scheduleUpload()
+    /**
+     * Alur "Ikut penelitian", langkah domisili: domisili tersimpan (GPS/manual) atau, bila izin lokasi ada,
+     * hasil lokasi HP saat ini untuk dikonfirmasi. null = langsung pilih provinsi lalu kab/kota.
+     */
+    suspend fun domisiliUntukDikonfirmasi(): com.islami.Aha.data.domisili.Domisili? {
+        researchLogRepository.domisili.baca()
+            ?.takeIf { it.kabkota != null && it.sumber != com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_JARINGAN }
+            ?.let { return it }
+        return kotlinx.coroutines.withTimeoutOrNull(6_000) { researchLogRepository.domisiliDariLokasi() }
+            ?.takeIf { it.kabkota != null }
+    }
+
+    /** Domisili pilihan di alur Ikut penelitian; disimpan tepat sebelum persetujuan dicatat. */
+    fun simpanDomisiliPenelitian(d: com.islami.Aha.data.domisili.Domisili) {
+        val lama = researchLogRepository.domisili.baca()
+        if (lama?.copy(diperbaruiMs = 0) == d.copy(diperbaruiMs = 0)) return
+        if (d.sumber == com.islami.Aha.data.research.ResearchSchema.Profil.SUMBER_MANUAL) {
+            researchLogRepository.simpanDomisiliManual(d.provinsi.orEmpty(), d.kabkota.orEmpty())
+        } else {
+            researchLogRepository.simpanDomisiliGps(d)
         }
+        // Titik pusat kab/kota (tanpa lokasi HP) langsung dipakai untuk jadwal & kunci kartu, tanpa menunggu buka ulang.
+        if (!com.islami.Aha.util.LocationHelper.hasLocationPermission(context)) launchSafely("jadwalDomisiliManual") {
+            terapkanJadwalTanpaLokasi()
+        }
+    }
+
+    /**
+     * Alur "Ikut penelitian", langkah umur & kesibukan (sebelum layar persetujuan).
+     * @return false bila di bawah 18 tahun: alur berhenti, persetujuan tidak ditanyakan.
+     */
+    fun simpanUmurPenelitian(umur: Int, status: com.islami.Aha.util.StatusAktivitas?): Boolean {
+        UserPreferencesManager.setUmur(umur, guardianOk = false)
+        if (status != null) UserPreferencesManager.setStatusAktivitas(status)
+        researchLogRepository.scheduleUpload()
+        hitungLengkapiProfil()
+        if (!researchLogRepository.umurBolehIkutPenelitian()) {
+            showSnackbar("Terima kasih. Penelitian ini untuk usia 18 tahun ke atas; aplikasi tetap bisa dipakai penuh.")
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Dipanggil setelah pengguna selesai mencentang satu ibadah: bottom sheet ajakan disiapkan bila ada
+     * ajakan dan belum melewati batas (tampil di layar setelah pertanyaan sholat lain selesai).
+     */
+    private fun setelahMencentang() {
+        val jenis = _uiState.value.ajakanPenelitian ?: return
+        if (_uiState.value.ajakanSheet != null) return
+        val hariIni = java.time.LocalDate.now().toEpochDay()
+        val jumlah = sharedPreferences.getInt(KEY_AJAKAN_SHEET_JUMLAH, 0)
+        if (!bolehTampilSheet(jumlah, sharedPreferences.getLong(KEY_AJAKAN_SHEET_DITUNDA, 0L), hariIni)) return
+        // Dihitung saat disiapkan; apa pun jawabannya, sheet berikutnya paling cepat 3 hari lagi.
+        sharedPreferences.edit()
+            .putInt(KEY_AJAKAN_SHEET_JUMLAH, jumlah + 1)
+            .putLong(KEY_AJAKAN_SHEET_DITUNDA, hariIni + AJAKAN_SHEET_TUNDA_HARI)
+            .apply()
+        _uiState.update { it.copy(ajakanSheet = jenis) }
+    }
+
+    fun tutupAjakanSheet() = _uiState.update { it.copy(ajakanSheet = null) }
+
+    /** "Nanti" di kartu ajakan ikut penelitian: kartu disembunyikan 7 hari. */
+    fun tundaKartuAjakan() {
+        sharedPreferences.edit().putLong(KEY_AJAKAN_KARTU_DITUNDA, java.time.LocalDate.now().toEpochDay() + 7).apply()
+        hitungLengkapiProfil()
+    }
+
+    fun tutupTautkanAkun() = _uiState.update { it.copy(tampilTautkanAkun = false) }
+
+    private fun hitungLengkapiProfil() {
+        val genderKosong = UserPreferencesManager.gender.value == GenderProfile.UNSPECIFIED
+        val setuju = researchLogRepository.researchConsent()
+        val ajakan = jenisAjakan(setuju, researchLogRepository.umurBolehIkutPenelitian(), UserPreferencesManager.umur.value)
+        val hariIni = java.time.LocalDate.now().toEpochDay()
+        val tampil = perluLengkapiProfil(
+            genderKosong = genderKosong,
+            setujuPenelitian = setuju,
+            umur = UserPreferencesManager.umur.value,
+            status = UserPreferencesManager.statusAktivitas.value,
+            hariIni = java.time.LocalDate.now().toEpochDay(),
+            ditundaSampai = sharedPreferences.getLong(KEY_LENGKAPI_PROFIL_DITUNDA, 0L),
+            perluKonfirmasiGender = UserPreferencesManager.perluKonfirmasiGender
+        )
+        val konfirmasi = UserPreferencesManager.gender.value.takeIf { UserPreferencesManager.perluKonfirmasiGender }
+        _uiState.update {
+            it.copy(
+                tampilLengkapiProfil = tampil,
+                konfirmasiGender = konfirmasi,
+                pilihGender = genderKosong,
+                usiaLengkap = UserPreferencesManager.umur.value != null &&
+                    UserPreferencesManager.statusAktivitas.value != null,
+                perluTautkanAkun = setuju == true && !researchLogRepository.akunBolehIkutPenelitian(),
+                popUpDataPenelitian = it.popUpDataPenelitian || perluPopUpDataPenelitian(
+                    setuju, UserPreferencesManager.umur.value, researchLogRepository.domisili.baca()?.kabkota,
+                    sharedPreferences.getInt(KEY_POPUP_DATA_JUMLAH, 0), sharedPreferences.getLong(KEY_POPUP_DATA_TERAKHIR, 0L),
+                    System.currentTimeMillis()
+                ),
+                popUpAnonim = researchLogRepository.statusLogin() == com.islami.Aha.data.research.ResearchSchema.Profil.LOGIN_ANONIM,
+                popUpKosong = dataPenelitianKosong(
+                    UserPreferencesManager.umur.value, UserPreferencesManager.statusAktivitas.value,
+                    researchLogRepository.domisili.baca()?.kabkota
+                ),
+                // R2: sama dengan kenyataan unggahan (anonim di rilis); di debug anonim boleh mengunggah.
+                anonimBelumTerkirim = setuju == true && !researchLogRepository.akunBolehIkutPenelitian(),
+                ajakanPenelitian = ajakan,
+                tampilKartuIkut = ajakan == AjakanPenelitian.IKUT &&
+                    hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),
+                ajakanSheet = it.ajakanSheet?.takeIf { s -> s == ajakan }
+            )
+        }
+    }
+
+    /**
+     * Paket 3: domisili dari lokasi terakhir HP, paling sering seminggu sekali (hanya peserta). Tanpa izin
+     * lokasi: hanya negara, dari SIM / jaringan HP.
+     */
+    private fun perbaruiDomisiliGps() {
+        launchSafely("perbaruiDomisiliGps") {
+            researchLogRepository.perbaruiDomisiliGps()
+            hitungLengkapiProfil()
+        }
+    }
+
+    /**
+     * Simpan kartu "Lengkapi profil". [gender] = jenis kelamin yang ditegaskan pengguna dari v1.1.1
+     * (null bila tidak ditanyakan). Profil langsung didorong ke meta/profile: begitu rentangUsia
+     * tersimpan di server, aturan Firestore ikut mengunci jenis kelaminnya.
+     */
+    fun simpanLengkapiProfil(
+        umur: Int,
+        izinWali: Boolean,
+        status: com.islami.Aha.util.StatusAktivitas?,
+        gender: GenderProfile? = null
+    ) {
+        val login = authRepository.currentUser != null
+        if (gender != null) UserPreferencesManager.konfirmasiGender(gender, belumTerkirim = login)
+        UserPreferencesManager.setUmur(umur, izinWali)
+        if (status != null) UserPreferencesManager.setStatusAktivitas(status)
+        // Paket 3: peserta yang ternyata di bawah 18 tahun berhenti ikut (penarikan dicatat di server).
+        if (!researchLogRepository.umurBolehIkutPenelitian() && researchLogRepository.researchConsent() == true) {
+            researchLogRepository.setResearchConsent(false)
+            showSnackbar("Penelitian hanya untuk usia 18 tahun ke atas. Aplikasi tetap bisa dipakai seperti biasa.")
+        }
+        selesaiSimpanProfil(login)
+    }
+
+    /**
+     * Kartu "Lengkapi profil" untuk yang dulu melewati "Profil ibadahmu" (usia & kesibukan sudah
+     * terisi): cukup simpan jenis kelamin. Setelah itu profil penelitian bisa dibuat dan catatan
+     * yang tertahan ikut terkirim.
+     */
+    fun simpanJenisKelamin(gender: GenderProfile) {
+        val login = authRepository.currentUser != null
+        UserPreferencesManager.konfirmasiGender(gender, belumTerkirim = login)
+        selesaiSimpanProfil(login)
+    }
+
+    private fun selesaiSimpanProfil(login: Boolean) {
+        researchLogRepository.scheduleUpload()
+        hitungLengkapiProfil()
+        if (!login) return
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                authRepository.syncUserPreferences(
+                    gender = UserPreferencesManager.gender.value.name,
+                    isHaidhMode = UserPreferencesManager.isHaidhMode.value,
+                    haidhDates = UserPreferencesManager.getHaidhDates().toList()
+                ).onSuccess { UserPreferencesManager.genderTerkirim() }
+            }
+        }
+    }
+
+    /**
+     * "+ Jadikan habit" di kartu Puasa sunnah mendatang: sama dengan Add Habit (nama preset,
+     * tanpa pengingat). Diabaikan bila habitnya sudah ada atau sedang Mode Cuti.
+     */
+    fun jadikanHabitPuasa(entri: com.islami.Aha.util.PuasaMendatang.Entri) {
+        val nama = entri.namaHabit ?: return
+        if (_uiState.value.isHaidhMode) return
+        if (_uiState.value.sunnahHabits.any { it.name.equals(nama, ignoreCase = true) }) return
+        sunnahHabitSharedViewModel.addHabit(
+            name = nama,
+            category = com.islami.Aha.ui.addhabit.SunnahCategoryType.PUASA,
+            frequencyLabel = entri.frekuensiHabit
+        )
+    }
+
+    /** Q2: pop-up "Lengkapi data penelitian" tampil: dihitung sekali per tampil (maksimal 3 kali). */
+    fun popUpDataDitampilkan() {
+        sharedPreferences.edit()
+            .putInt(KEY_POPUP_DATA_JUMLAH, sharedPreferences.getInt(KEY_POPUP_DATA_JUMLAH, 0) + 1)
+            .putLong(KEY_POPUP_DATA_TERAKHIR, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Q2: pop-up ditutup ("Lengkapi", "Nanti", atau "Tautkan akun"). */
+    fun tutupPopUpData() = _uiState.update { it.copy(popUpDataPenelitian = false) }
+
+    /** Q2: domisili kab/kota belum ada (layar Lengkapi profil menambah langkah domisili). */
+    fun domisiliKosong(): Boolean = researchLogRepository.domisili.baca()?.kabkota.isNullOrBlank()
+
+    /** "Nanti": kartu disembunyikan 7 hari. */
+    fun tundaLengkapiProfil() {
+        sharedPreferences.edit()
+            .putLong(KEY_LENGKAPI_PROFIL_DITUNDA, java.time.LocalDate.now().toEpochDay() + 7)
+            .apply()
+        hitungLengkapiProfil()
+    }
+
+    private fun dzikirWaktuLabel(waktu: String): String = when (waktu) {
+        com.islami.Aha.data.research.ResearchSchema.WaktuDzikir.BADA_SHOLAT -> "Setelah sholat fardhu"
+        com.islami.Aha.data.research.ResearchSchema.WaktuDzikir.PAGI -> "Pagi"
+        com.islami.Aha.data.research.ResearchSchema.WaktuDzikir.PETANG -> "Petang"
+        com.islami.Aha.data.research.ResearchSchema.WaktuDzikir.SEBELUM_TIDUR -> "Sebelum tidur"
+        else -> "Kapan saja"
+    }
+
+    /**
+     * Catat satu sesi dzikir (mode centang). sumber_pencatatan = tidak_diketahui sampai
+     * Tahap 4; jumlah & durasi null. Ketukan ganda dalam 60 detik = sesi yang sama.
+     */
+    fun recordDzikir(habitId: String) {
+        launchSafely("recordDzikir") {
+            val h = dzikirHabitRepository.getAll().firstOrNull { it.id == habitId } ?: return@launchSafely
+            _uiState.value.terbukaPukul("dzikir_$habitId")?.let { jam ->
+                val nama = _uiState.value.dzikirHabits.firstOrNull { it.id == habitId }?.nama ?: "Dzikir"
+                showSnackbar(com.islami.Aha.ui.home.components.teksPesanTerkunci(nama, jam))
+                return@launchSafely
+            }
+            researchLogRepository.recordDzikirSession(
+                slug = h.slug,
+                idHabit = h.id,
+                tanggal = todayKeyFlow.value,
+                modePencatatan = h.modePencatatan,
+                waktuDzikir = h.waktuDzikir,
+                targetHitungan = h.targetHitungan,
+                namaDetailAsli = h.namaDetailAsli
+            )
+            researchLogRepository.scheduleUpload()
+            setelahMencentang()
+        }
+    }
+
+    /** Batalkan catatan terakhir habit ini hari ini (baris dihapus). */
+    fun undoLastDzikir(habitId: String) {
+        launchSafely("undoLastDzikir") {
+            val h = dzikirHabitRepository.getAll().firstOrNull { it.id == habitId } ?: return@launchSafely
+            if (researchLogRepository.removeLatestDzikirSession(h.slug, h.id, todayKeyFlow.value)) {
+                researchLogRepository.scheduleUpload()
+            }
+        }
+    }
+
+    /** Hapus habit dzikir dari daftar; catatan yang sudah ada tetap tersimpan. */
+    fun removeDzikirHabit(habitId: String) {
+        launchSafely("removeDzikirHabit") { dzikirHabitRepository.remove(habitId) }
     }
 
     fun selectTilawahJenis(jenis: String) {
@@ -763,6 +1450,7 @@ class HomeViewModel @Inject constructor(
         dari: com.islami.Aha.data.quran.AyatPosition,
         sampai: com.islami.Aha.data.quran.AyatPosition
     ) {
+        if (tilawahDitolakCuti()) return
         launchSafely("saveTilawahSession") {
             val range = com.islami.Aha.data.quran.QuranCalculator.hitung(dari, sampai) ?: return@launchSafely
             if (!researchLogRepository.addTilawahSession(jenis, range, todayKeyFlow.value)) return@launchSafely
@@ -798,7 +1486,18 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Pengaman pencatatan: layarnya sudah disembunyikan (ModeCutiPolicy), tetapi ketukan terakhir bisa tiba belakangan. */
+    private fun tilawahDitolakCuti(): Boolean {
+        val cuti = UserPreferencesManager.isHaidhMode.value
+        val aktif = com.islami.Aha.data.research.ModeCutiPolicy.aktif(
+            com.islami.Aha.data.research.ResearchSchema.Jenis.TILAWAH, cuti
+        )
+        if (!aktif) showSnackbar("Tilawah tidak dicatat selama Mode Cuti")
+        return !aktif
+    }
+
     fun saveIqro(jilid: Int, halaman: Int) {
+        if (tilawahDitolakCuti()) return
         launchSafely("saveIqro") {
             if (researchLogRepository.saveIqro(jilid, halaman, todayKeyFlow.value)) {
                 researchLogRepository.scheduleUpload()
@@ -807,20 +1506,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun scheduleSyncCompletionsWork() {
-        val request = OneTimeWorkRequestBuilder<SyncCompletionsWorker>()
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build()
-            )
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "sync_habit_completions",
-            ExistingWorkPolicy.KEEP,
-            request
-        )
-    }
 
     fun toggleReminderEnabled(habit: Habit) {
         viewModelScope.launch {
@@ -851,26 +1536,186 @@ class HomeViewModel @Inject constructor(
     }
 
     fun selectMainCategory(category: String) {
+        if (!_uiState.value.kategoriTampil(category)) return
         _uiState.update { it.copy(selectedMainCategory = category, selectedSubTabIndex = 0) }
     }
     
     fun setGenderProfile(profile: GenderProfile) {
         viewModelScope.launch {
-            UserPreferencesManager.setGender(profile)
+            val login = authRepository.currentUser != null
+            if (!UserPreferencesManager.setGender(profile, belumTerkirim = login)) return@launch // profil sudah terkunci
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 authRepository.syncUserPreferences(
                     gender = profile.name,
                     isHaidhMode = UserPreferencesManager.isHaidhMode.value,
                     haidhDates = UserPreferencesManager.getHaidhDates().toList()
-                )
+                ).onSuccess { if (login) UserPreferencesManager.genderTerkirim() }
             }
         }
     }
 
+    // ---------- Mode Cuti per jam (Paket 2) ----------
+
+    private suspend fun jalankanSinkronModeCuti() {
+        if (!modeCutiMutex.tryLock()) return
+        try {
+            runCatching {
+                researchLogRepository.selaraskanPeriodeCuti(
+                    UserPreferencesManager.isHaidhMode.value, UserPreferencesManager.getHaidhDates()
+                )
+                val hasil = researchLogRepository.sinkronModeCuti(UserPreferencesManager.gender.value == GenderProfile.FEMALE)
+                if (hasil.berubah > 0) researchLogRepository.scheduleUpload()
+                antreanTanyaHaid = hasil.tanyaHaid
+                tampilkanPertanyaanCutiBerikutnya()
+            }.onFailure { runCatching { com.islami.Aha.util.logCrashlyticsSafe(it) } }
+        } finally {
+            modeCutiMutex.unlock()
+        }
+    }
+
+    /** Mode Cuti aktif, atau baru selesai (< 1 hari): waktu sholat baru bisa masuk ke masa haid. */
+    private fun perluSinkronModeCutiTiapMenit(nowMs: Long): Boolean =
+        UserPreferencesManager.isHaidhMode.value ||
+            researchLogRepository.periodeCuti.periode().any { (it.selesaiMs ?: nowMs) > nowMs - 26 * 60 * 60 * 1000L }
+
+    private fun tampilkanPertanyaanCutiBerikutnya() {
+        if (_uiState.value.pertanyaanCuti != null || _uiState.value.dialogModeCuti != null) return
+        val slot = antreanTanyaHaid.firstOrNull() ?: return
+        val mulai = researchLogRepository.periodeCuti.periode()
+            .firstOrNull { it.mulaiMs > slot.mulaiMs && it.mulaiMs < slot.akhirMs }?.mulaiMs ?: return
+        _uiState.update { it.copy(pertanyaanCuti = PertanyaanCuti.SudahSempat(slot, mulai)) }
+    }
+
+    private fun lanjutPertanyaanCuti(selesai: com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu?) {
+        antreanTanyaHaid = antreanTanyaHaid.filter { it != selesai }
+        _uiState.update { it.copy(pertanyaanCuti = null) }
+        tampilkanPertanyaanCutiBerikutnya()
+    }
+
+    /** Tombol Mode Cuti: menyalakan menanyakan jam mulai, mematikan menanyakan jam suci. */
     fun toggleHaidhMode(enabled: Boolean) {
+        val now = System.currentTimeMillis()
+        val periode = researchLogRepository.periodeCuti
+        if (enabled) {
+            val palingAwal = periode.periode().mapNotNull { it.selesaiMs }.maxOrNull() ?: 0L
+            _uiState.update { it.copy(dialogModeCuti = DialogModeCuti.Mulai(palingAwal)) }
+        } else {
+            val aktif = periode.aktif()
+            if (aktif == null) {
+                terapkanModeCuti(false, hapusHariIni = false)
+                return
+            }
+            _uiState.update {
+                it.copy(dialogModeCuti = DialogModeCuti.Selesai(aktif.mulaiMs, bisaDibatalkan = now - aktif.mulaiMs < 60 * 60 * 1000L))
+            }
+        }
+    }
+
+    fun tutupDialogModeCuti() {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        tampilkanPertanyaanCutiBerikutnya()
+    }
+
+    fun mulaiModeCuti(mulaiMs: Long) {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        val p = researchLogRepository.mulaiPeriodeCuti(mulaiMs)
+        if (p == null) {
+            showSnackbar("Jam mulai tidak bisa dipakai (tumpang tindih dengan periode sebelumnya)")
+            return
+        }
+        terapkanModeCuti(true)
+        // Tanggal yang tersentuh sejak jam mulai (mis. mulai kemarin malam) ikut menjadi tanggal haid.
+        val zona = java.time.ZoneId.systemDefault()
+        val dari = java.time.Instant.ofEpochMilli(mulaiMs).atZone(zona).toLocalDate()
+        UserPreferencesManager.setHaidhDates(
+            generateSequence(dari) { it.plusDays(1) }.takeWhile { !it.isAfter(DateUtils.hariIni()) }.map { it.toString() }.toList()
+        )
+    }
+
+    fun selesaiModeCuti(suciMs: Long) {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        val p = researchLogRepository.selesaiPeriodeCuti(suciMs)
+        if (p == null) {
+            showSnackbar("Jam suci harus setelah jam mulai halangan")
+            return
+        }
+        terapkanModeCuti(false, hapusHariIni = false)
         viewModelScope.launch {
-            UserPreferencesManager.setHaidhMode(enabled, reason = "toggleHaidhMode(UI)")
-            
+            jalankanSinkronModeCuti()
+            // Dimatikan terlambat: tanya sholat yang sudah dikerjakan sejak suci.
+            val now = System.currentTimeMillis()
+            val zona = java.time.ZoneId.systemDefault()
+            val dari = java.time.Instant.ofEpochMilli(suciMs).atZone(zona).toLocalDate().minusDays(1)
+            val slots = generateSequence(dari) { it.plusDays(1) }.takeWhile { !it.isAfter(DateUtils.hariIni()) }
+                .flatMap { researchLogRepository.slotModeCuti(it) }.toList()
+            val belumDicatat = com.islami.Aha.data.research.ModeCutiPerJam.waktuSejakSuci(p, slots, now).filter { s ->
+                researchLogRepository.statusSlot(
+                    com.islami.Aha.data.research.SlotRef(
+                        com.islami.Aha.data.research.IbadahSlot(com.islami.Aha.data.research.ResearchSchema.Jenis.SHOLAT_WAJIB, s.detail, null), null
+                    ), s.tanggal.toString()
+                ) == null
+            }
+            if (belumDicatat.isNotEmpty() && now - suciMs > 60_000L) {
+                _uiState.update { it.copy(pertanyaanCuti = PertanyaanCuti.SejakSuci(suciMs, belumDicatat)) }
+            }
+        }
+    }
+
+    /** Mode Cuti tadi salah tekan: periode dihapus (juga dari server) dan tanggal hari ini dibuang. */
+    fun batalkanModeCuti() {
+        _uiState.update { it.copy(dialogModeCuti = null) }
+        val aktif = researchLogRepository.periodeCuti.aktif() ?: return
+        researchLogRepository.periodeCuti.hapus(aktif.id)
+        terapkanModeCuti(false, hapusHariIni = true)
+        val zona = java.time.ZoneId.systemDefault()
+        var t = java.time.Instant.ofEpochMilli(aktif.mulaiMs).atZone(zona).toLocalDate()
+        while (!t.isAfter(DateUtils.hariIni())) { UserPreferencesManager.hapusTanggalHaid(t.toString()); t = t.plusDays(1) }
+        researchLogRepository.scheduleUpload()
+    }
+
+    fun jawabSudahSempat(q: PertanyaanCuti.SudahSempat, sudah: Boolean) {
+        if (sudah) {
+            val akhir = minOf(q.mulaiHaidMs, System.currentTimeMillis(), q.slot.akhirMs)
+            _uiState.update { it.copy(pertanyaanCuti = PertanyaanCuti.JamSholat(q.slot, akhir)) }
+            return
+        }
+        viewModelScope.launch {
+            if (researchLogRepository.jawabBelumSholatSebelumHaid(q.slot.tanggal.toString(), q.slot.detail)) {
+                researchLogRepository.scheduleUpload()
+            }
+            lanjutPertanyaanCuti(q.slot)
+        }
+    }
+
+    fun simpanJamSholatCuti(q: PertanyaanCuti.JamSholat, jamMs: Long) {
+        viewModelScope.launch {
+            defaultHabitCompletion.catatKonfirmasiModeCuti(q.slot.tanggal.toString(), q.slot.detail, jamMs)
+            lanjutPertanyaanCuti(q.slot)
+        }
+    }
+
+    /** Batal memilih jam: kembali ke pertanyaan "Sudah sempat sholat ...?". */
+    fun batalJamSholatCuti(q: PertanyaanCuti.JamSholat) {
+        _uiState.update { it.copy(pertanyaanCuti = null) }
+        tampilkanPertanyaanCutiBerikutnya()
+    }
+
+    fun simpanSejakSuci(dikerjakan: List<Pair<com.islami.Aha.data.research.ModeCutiPerJam.SlotWaktu, Long>>) {
+        _uiState.update { it.copy(pertanyaanCuti = null) }
+        viewModelScope.launch {
+            dikerjakan.forEach { (s, jam) -> defaultHabitCompletion.catatKonfirmasiModeCuti(s.tanggal.toString(), s.detail, jam) }
+            tampilkanPertanyaanCutiBerikutnya()
+        }
+    }
+
+    private fun terapkanModeCuti(enabled: Boolean, hapusHariIni: Boolean = !enabled) {
+        // Sinkron (bukan di dalam launch): periode dan status Mode Cuti harus berubah bersamaan, supaya
+        // selaraskanPeriodeCuti tidak melihat keadaan setengah jadi dan membuat/menutup periode sendiri.
+        UserPreferencesManager.setHaidhMode(enabled, reason = "toggleHaidhMode(UI)", hapusHariIni = hapusHariIni)
+        viewModelScope.launch {
+            // Widget menyembunyikan hitungan sholat saat Mode Cuti: gambar ulang.
+            com.islami.Aha.ui.widget.AhaWidgetUpdater.requestUpdate(context)
+
             // Sync immediately instead of 2 second delay to prevent state loss on navigation
             syncHaidhJob?.cancel()
             syncHaidhJob = launch {
@@ -956,9 +1801,15 @@ class HomeViewModel @Inject constructor(
     }
 
     fun toggleSunnahHabitCompletion(id: String) {
-        val habit = sunnahHabitSharedViewModel.getHabitById(id) ?: return
+        val habit = sunnahHabitSharedViewModel.getHabitById(id)?.let { _uiState.value.tampilanSunnah(it) } ?: return
         val willComplete = !habit.isCompletedToday
+        // P1: kartu terkunci tidak diteruskan (repository juga menolaknya).
+        if (willComplete) _uiState.value.terbukaPukul("sunnah_$id")?.let { jam ->
+            showSnackbar(com.islami.Aha.ui.home.components.teksPesanTerkunci(habit.name, jam))
+            return
+        }
         sunnahHabitSharedViewModel.toggleHabitComplete(id)
+        if (willComplete) setelahMencentang()
         showSnackbar(
             if (willComplete) {
                 "${habit.name} ditandai selesai"
@@ -1063,9 +1914,11 @@ class HomeViewModel @Inject constructor(
             } else {
                 launchSafely("applyDefaultFardhuTimes") {
                     try {
-                        applyDefaultFardhuTimes()
-                        markPrayerTimeUsingDefault()
-                        updateCurrentTimeAndPrayerInfo()
+                        if (!terapkanJadwalTanpaLokasi()) {
+                            applyDefaultFardhuTimes()
+                            markPrayerTimeUsingDefault()
+                            updateCurrentTimeAndPrayerInfo()
+                        }
                         clearSyncNotice()
                     } finally {
                         _uiState.update { current ->
@@ -1087,6 +1940,7 @@ class HomeViewModel @Inject constructor(
                     try {
                         syncPrayerTimesByLocation(result.latitude, result.longitude)
                     } finally {
+                        perbaruiDomisiliGps()
                         _uiState.update { current ->
                             current.copy(
                                 location = result.cityName,
@@ -1105,24 +1959,49 @@ class HomeViewModel @Inject constructor(
                         isRefreshing = if (closeRefreshingOnFinish) false else current.isRefreshing
                     )
                 }
+                // Lokasi gagal: jadwal hari ini tetap dari jadwal tersimpan / hitungan lokal.
+                launchSafely("terapkanJadwalTanpaLokasi") { terapkanJadwalTanpaLokasi() }
             }
         )
     }
 
+    /**
+     * Urutan sumber jadwal (A3): (a) jadwal tersimpan untuk hari ini, (b) API kalender 30 hari
+     * (disimpan per tanggal), (c) perhitungan di HP. Koordinat hanya disimpan di HP.
+     */
     private suspend fun syncPrayerTimesByLocation(latitude: Double, longitude: Double) {
+        val hariIni = com.islami.Aha.util.DateUtils.hariIni()
+        jadwalTersimpan.catatLokasi(latitude, longitude)
+        val tersimpan = jadwalTersimpan.tersimpan(hariIni)
+        if (tersimpan != null) terapkanJadwal(tersimpan.jadwal.keFardhuTimes())
 
-        val times = when (
+        when (
             val result = withContext(Dispatchers.IO) {
-                PrayerTimeApiService.fetchTodayFardhuTimesResult(latitude, longitude)
+                PrayerTimeApiService.fetchKalenderResult(latitude, longitude, hariIni)
             }
         ) {
-            is PrayerTimeApiService.FetchResult.Success -> result.times
-            is PrayerTimeApiService.FetchResult.Failure -> {
-                showSyncNotice(result.userMessage)
-                return
+            is PrayerTimeApiService.KalenderResult.Success -> {
+                jadwalTersimpan.simpanKalender(latitude, longitude, result.zona, PrayerTimeApiService.METHOD_ID, result.hari, hariIni)
+                val hari = result.hari.getValue(hariIni)
+                if (hari != tersimpan?.jadwal) terapkanJadwal(hari.keFardhuTimes())
+                markPrayerTimeSyncedFromApi()
+                clearSyncNotice()
+            }
+            is PrayerTimeApiService.KalenderResult.Failure -> {
+                if (tersimpan == null) {
+                    val lokal = jadwalTersimpan.untukTanggal(hariIni)
+                    if (lokal != null) {
+                        terapkanJadwal(lokal.jadwal.keFardhuTimes())
+                        markPrayerTimeComputedLocally()
+                    }
+                    showSyncNotice(result.userMessage)
+                }
             }
         }
+    }
 
+    /** Pasang jadwal [times] ke habit fardhu, kartu Ramadan, dan pengingat. */
+    private suspend fun terapkanJadwal(times: PrayerTimeApiService.FardhuTimes) {
         val mapping = listOf(
             "Sholat Subuh" to times.subuh,
             "Sholat Dzuhur" to times.dzuhur,
@@ -1137,12 +2016,17 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-        markPrayerTimeSyncedFromApi()
+        sharedPreferences.edit()
+            .putString(KEY_JADWAL_IMSAK, times.imsak.takeIf { HHMM_REGEX.matches(it) })
+            .putString(KEY_JADWAL_TERBIT, times.terbit.takeIf { HHMM_REGEX.matches(it) })
+            .apply()
 
         _uiState.update {
             it.copy(
                 ramadanImsakTime = times.imsak,
-                ramadanIftarTime = times.maghrib
+                ramadanIftarTime = times.maghrib,
+                jadwalImsak = times.imsak.takeIf { t -> HHMM_REGEX.matches(t) }.orEmpty(),
+                jadwalTerbit = times.terbit.takeIf { t -> HHMM_REGEX.matches(t) }.orEmpty()
             )
         }
         updateCurrentTimeAndPrayerInfo()
@@ -1167,6 +2051,8 @@ class HomeViewModel @Inject constructor(
                 )
             }
         }
+        // Paket 1: kunci kartu langsung mengikuti jadwal baru, tidak menunggu menit berikutnya.
+        runCatching { muatJendelaSholat() }
         clearSyncNotice()
     }
 
@@ -1184,11 +2070,14 @@ class HomeViewModel @Inject constructor(
                 userName = userName
             )
         }
+        hitungLengkapiProfil()
 
         if (!wasLoggedIn && isLoggedIn && !hasFetchedInitialCloudData) {
             hasFetchedInitialCloudData = true
             launchSafely("syncCloudDataOnLogin") {
                 handleAccountBoundaryBeforeSync()
+                // Keputusan penelitian milik akun sebelumnya sudah dihapus saat logout: tanya lagi.
+                hitungLengkapiProfil()
                 val syncStatuses = listOf(
                     sunnahHabitSharedViewModel.syncFromCloudIfLoggedInAwait(),
                     completionSyncRepository.restoreFromCloud(),
@@ -1196,6 +2085,8 @@ class HomeViewModel @Inject constructor(
                     researchLogRepository.restoreFromCloudIfNeeded()
                 )
                 tilawahState.syncOnLogin()
+                dzikirHabitRepository.syncOnLogin()
+                researchLogRepository.pulihkanProfilDariServer()
                 researchLogRepository.scheduleUpload()
                 
                 val prefsResult = authRepository.fetchUserPreferences()
@@ -1204,8 +2095,13 @@ class HomeViewModel @Inject constructor(
                     val genderStr = prefs["genderProfile"] as? String
                     if (genderStr != null) {
                         runCatching { com.islami.Aha.util.GenderProfile.valueOf(genderStr) }.getOrNull()?.let { profile ->
-                            UserPreferencesManager.setGender(profile)
+                            // Profil di server permanen dan menang atas pilihan lokal.
+                            UserPreferencesManager.setGenderFromCloud(profile)
                         }
+                    }
+                    val cloudAge = com.islami.Aha.util.AgeRange.fromCode(prefs["rentangUsia"] as? String)
+                    if (cloudAge != null && UserPreferencesManager.ageRange.value == null) {
+                        UserPreferencesManager.setAgeRange(cloudAge, prefs["izinWali"] as? Boolean ?: false)
                     }
                     val haidhDates = (prefs["haidhDates"] as? List<*>)?.mapNotNull { it as? String }
                     if (haidhDates != null) {
@@ -1217,13 +2113,17 @@ class HomeViewModel @Inject constructor(
                     }
                     UserPreferencesManager.syncHaidhDates()
                     UserPreferencesManager.setHasSeenPrompt()
-                } else if (UserPreferencesManager.gender.value != com.islami.Aha.util.GenderProfile.UNSPECIFIED) {
+                }
+                // Profil/usia yang baru ada di HP (mis. dipilih saat tamu) didorong ke server.
+                if (UserPreferencesManager.isGenderLocked || UserPreferencesManager.ageRange.value != null ||
+                    UserPreferencesManager.isGenderBelumTerkirim
+                ) {
                     // Local has data but cloud doesn't (or fetch failed), sync up to cloud
                     authRepository.syncUserPreferences(
                         gender = UserPreferencesManager.gender.value.name,
                         isHaidhMode = UserPreferencesManager.isHaidhMode.value,
                         haidhDates = UserPreferencesManager.getHaidhDates().toList()
-                    )
+                    ).onSuccess { UserPreferencesManager.genderTerkirim() }
                 }
                 
                 syncTodayCompletionsToUiState()
@@ -1245,11 +2145,7 @@ class HomeViewModel @Inject constructor(
 
     private fun resetDefaultHabitsIfNewDay() {
         launchSafely("resetDefaultHabitsIfNewDay") {
-            val todayKey = DateUtils.getTodayKey()
-            val lastResetKey = sharedPreferences.getString(KEY_LAST_DAILY_RESET, null)
-            if (lastResetKey == todayKey) return@launchSafely
-            habitDao.resetAllCompletions()
-            sharedPreferences.edit().putString(KEY_LAST_DAILY_RESET, todayKey).apply()
+            defaultHabitCompletion.ensureDailyReset()
         }
     }
 

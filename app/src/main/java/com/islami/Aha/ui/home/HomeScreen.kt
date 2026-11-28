@@ -112,7 +112,15 @@ fun HomeScreen(
     transientSnackbarMessage: String? = null,
     onTransientSnackbarShown: () -> Unit = {},
     onNavigateToAddHabit: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToAddDzikir: () -> Unit = onNavigateToAddHabit,
+    onNavigateToSettings: () -> Unit,
+    /** Paket 3: "Tautkan akun" (login/daftar menautkan akun anonim, UID tetap). */
+    onNavigateToLogin: () -> Unit = {},
+    /** Alur "Ikut penelitian" dan "Lengkapi profil": layar sendiri (lihat Navigation). */
+    onIkutPenelitian: () -> Unit = {},
+    onLengkapiProfil: () -> Unit = {},
+    /** P2.1: "Pilih kota untuk jadwal sholat" (layar sendiri). */
+    onPilihKotaJadwal: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -239,8 +247,16 @@ fun HomeScreen(
                 }
             },
             onToggleHabitCompletion = viewModel::toggleHabitCompletion,
+            onTandaiTertinggal = viewModel::tandaiTertinggal,
+            onBatalkanTertinggal = viewModel::batalkanTertinggal,
+            onTandaiTertinggalSunnah = viewModel::tandaiTertinggalSunnah,
+            onBatalkanTertinggalSunnah = viewModel::batalkanTertinggalSunnah,
+            onGantiTengahHari = viewModel::gantiTengahHari,
+            onGantiCaraSholat = viewModel::gantiCaraSholat,
+            onDzikirSetelahSholat = viewModel::dzikirSetelahSholat,
             onToggleHabitReminder = viewModel::toggleReminderEnabled,
             onNavigateToAddHabit = onNavigateToAddHabit,
+            onNavigateToAddDzikir = onNavigateToAddDzikir,
             onNavigateToSettings = onNavigateToSettings,
             onToggleHaidhMode = viewModel::toggleHaidhMode,
             onSelectMainCategory = viewModel::selectMainCategory,
@@ -248,31 +264,117 @@ fun HomeScreen(
             onToggleSunnahCompletion = viewModel::toggleSunnahHabitCompletion,
             onToggleSunnahReminder = viewModel::toggleSunnahReminder,
             onDeleteSunnah = viewModel::removeSunnahHabit,
-            onToggleDzikir = viewModel::toggleDzikir,
+            onRecordDzikir = viewModel::recordDzikir,
+            onUndoDzikir = viewModel::undoLastDzikir,
+            onDeleteDzikirHabit = viewModel::removeDzikirHabit,
             onDeleteTilawahSession = viewModel::removeTilawahSession,
             onSaveIqro = viewModel::saveIqro,
             onSelectTilawahJenis = viewModel::selectTilawahJenis,
             onSaveTilawahSession = viewModel::saveTilawahSession,
             onSetTilawahPenanda = viewModel::setTilawahPenanda,
-            onSetTilawahTarget = viewModel::setTilawahTarget
+            onSetTilawahTarget = viewModel::setTilawahTarget,
+            onLengkapiProfil = onLengkapiProfil,
+            onTundaLengkapiProfil = viewModel::tundaLengkapiProfil,
+            onTautkanAkun = onNavigateToLogin,
+            onIkutPenelitian = onIkutPenelitian,
+            onTundaIkutPenelitian = viewModel::tundaKartuAjakan,
+            onJadikanHabitPuasa = viewModel::jadikanHabitPuasa,
+            onPilihKotaJadwal = onPilihKotaJadwal,
+            onLewatiPilihKota = viewModel::tutupTawaranPilihKota
         )
+
+        if (uiState.popUpDataPenelitian) {
+            androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.popUpDataDitampilkan() }
+            com.islami.Aha.ui.home.components.PopUpDataPenelitian(
+                anonim = uiState.popUpAnonim,
+                kosong = uiState.popUpKosong.ifEmpty { listOf("umur", "kesibukan", "kab/kota") },
+                onLengkapi = { viewModel.tutupPopUpData(); onLengkapiProfil() },
+                onNanti = viewModel::tutupPopUpData,
+                onTautkan = { viewModel.tutupPopUpData(); onNavigateToLogin() }
+            )
+        }
 
         if (uiState.showKhatamDialog) {
             KhatamDialog(onDismiss = viewModel::dismissKhatamDialog)
         }
 
-        if (uiState.showResearchNotice) {
-            ResearchNoticeDialog(
-                onAcknowledge = viewModel::acknowledgeResearchNotice,
-                onOpenPrivacyPolicy = {
-                    context.startActivity(
-                        android.content.Intent(context, com.islami.Aha.ui.settings.LegalDocumentActivity::class.java).apply {
-                            putExtra(
-                                com.islami.Aha.ui.settings.LegalDocumentActivity.EXTRA_DOCUMENT_TYPE,
-                                com.islami.Aha.ui.settings.LegalDocumentActivity.DOC_PRIVACY
-                            )
-                        }
+        // Paket 2: Mode Cuti per jam.
+        when (val d = uiState.dialogModeCuti) {
+            is DialogModeCuti.Mulai -> com.islami.Aha.ui.home.components.DialogJamModeCuti(
+                mulai = true, palingAwalMs = d.palingAwalMs,
+                onSimpan = viewModel::mulaiModeCuti, onBatal = viewModel::tutupDialogModeCuti
+            )
+            is DialogModeCuti.Selesai -> com.islami.Aha.ui.home.components.DialogJamModeCuti(
+                mulai = false, palingAwalMs = d.mulaiMs + 60_000L,
+                onSimpan = viewModel::selesaiModeCuti, onBatal = viewModel::tutupDialogModeCuti,
+                onSalahTekan = if (d.bisaDibatalkan) viewModel::batalkanModeCuti else null
+            )
+            null -> Unit
+        }
+        when (val q = uiState.pertanyaanCuti) {
+            is PertanyaanCuti.SudahSempat -> com.islami.Aha.ui.home.components.DialogSudahSempat(
+                slot = q.slot, mulaiHaidMs = q.mulaiHaidMs,
+                onSudah = { viewModel.jawabSudahSempat(q, true) },
+                onBelum = { viewModel.jawabSudahSempat(q, false) }
+            )
+            is PertanyaanCuti.JamSholat -> com.islami.Aha.ui.home.components.DialogJamSholat(
+                slot = q.slot, palingAkhirMs = q.palingAkhirMs,
+                onSimpan = { viewModel.simpanJamSholatCuti(q, it) },
+                onBatal = { viewModel.batalJamSholatCuti(q) }
+            )
+            is PertanyaanCuti.SejakSuci -> com.islami.Aha.ui.home.components.DialogSejakSuci(
+                suciMs = q.suciMs, slots = q.slots, onSimpan = viewModel::simpanSejakSuci
+            )
+            null -> Unit
+        }
+
+        // Paket 1: pertanyaan kartu sholat wajib (satu ketukan per jawaban).
+        when (val p = uiState.pertanyaanSholat) {
+            is PertanyaanSholat.Terlambat -> com.islami.Aha.ui.home.components.DialogKapanSholat(
+                namaSholat = p.habit.name.removePrefix("Sholat "),
+                onJawab = { viewModel.jawabSholatTerlambat(p.habit, it) },
+                onBatal = viewModel::tutupPertanyaanSholat
+            )
+            is PertanyaanSholat.Alasan -> com.islami.Aha.ui.home.components.DialogAlasanTertinggal(
+                namaSholat = p.habit.name.removePrefix("Sholat "),
+                onJawab = { viewModel.jawabAlasanTertinggal(p.habit, it) }
+            )
+            null -> Unit
+        }
+
+        // Ajakan setelah mencentang satu ibadah, tidak bertabrakan dengan pertanyaan sholat / Mode Cuti.
+        val ajakan = uiState.ajakanSheet
+        if (ajakan != null && uiState.pertanyaanSholat == null && uiState.dialogModeCuti == null &&
+            uiState.pertanyaanCuti == null && !uiState.showKhatamDialog
+        ) {
+            com.islami.Aha.ui.home.components.AjakanPenelitianSheet(
+                jenis = ajakan,
+                onAksi = {
+                    viewModel.tutupAjakanSheet()
+                    if (ajakan == AjakanPenelitian.IKUT) onIkutPenelitian() else onLengkapiProfil()
+                },
+                onNanti = viewModel::tutupAjakanSheet
+            )
+        }
+
+        if (uiState.tampilTautkanAkun) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = viewModel::tutupTautkanAkun,
+                title = { Text("Tautkan akun dulu") },
+                text = {
+                    Text(
+                        "Ikut penelitian hanya untuk akun Google atau email. Catatanmu tetap tersimpan di HP " +
+                            "dan baru dikirim setelah akun ditautkan."
                     )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        viewModel.tutupTautkanAkun()
+                        onNavigateToLogin()
+                    }) { Text("Tautkan sekarang") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = viewModel::tutupTautkanAkun) { Text("Nanti") }
                 }
             )
         }
@@ -432,8 +534,16 @@ fun HomeScreenContent(
     onRefresh: () -> Unit = {},
     onRefreshLocation: () -> Unit = {},
     onToggleHabitCompletion: (Habit) -> Unit,
+    onTandaiTertinggal: (Habit) -> Unit = {},
+    onBatalkanTertinggal: (Habit) -> Unit = {},
+    onTandaiTertinggalSunnah: (com.islami.Aha.domain.model.SunnahHabit) -> Unit = {},
+    onBatalkanTertinggalSunnah: (com.islami.Aha.domain.model.SunnahHabit) -> Unit = {},
+    onGantiTengahHari: (Habit, Boolean) -> Unit = { _, _ -> },
+    onGantiCaraSholat: (Habit, String) -> Unit = { _, _ -> },
+    onDzikirSetelahSholat: (Habit, Boolean) -> Unit = { _, _ -> },
     onToggleHabitReminder: (Habit) -> Unit,
     onNavigateToAddHabit: () -> Unit,
+    onNavigateToAddDzikir: () -> Unit = onNavigateToAddHabit,
     onNavigateToSettings: () -> Unit,
     onToggleHaidhMode: (Boolean) -> Unit,
     onSelectMainCategory: (String) -> Unit,
@@ -441,13 +551,23 @@ fun HomeScreenContent(
     onToggleSunnahCompletion: (String) -> Unit = {},
     onToggleSunnahReminder: (String) -> Unit = {},
     onDeleteSunnah: (String) -> Unit = {},
-    onToggleDzikir: (String) -> Unit = {},
+    onRecordDzikir: (String) -> Unit = {},
+    onUndoDzikir: (String) -> Unit = {},
+    onDeleteDzikirHabit: (String) -> Unit = {},
     onDeleteTilawahSession: (String) -> Unit = {},
     onSaveIqro: (Int, Int) -> Unit = { _, _ -> },
     onSelectTilawahJenis: (String) -> Unit = {},
     onSaveTilawahSession: (String, com.islami.Aha.data.quran.AyatPosition, com.islami.Aha.data.quran.AyatPosition) -> Unit = { _, _, _ -> },
     onSetTilawahPenanda: (String, com.islami.Aha.data.quran.AyatPosition) -> Unit = { _, _ -> },
-    onSetTilawahTarget: (Int?) -> Unit = {}
+    onSetTilawahTarget: (Int?) -> Unit = {},
+    onLengkapiProfil: () -> Unit = {},
+    onTundaLengkapiProfil: () -> Unit = {},
+    onTautkanAkun: () -> Unit = {},
+    onIkutPenelitian: () -> Unit = {},
+    onTundaIkutPenelitian: () -> Unit = {},
+    onJadikanHabitPuasa: (com.islami.Aha.util.PuasaMendatang.Entri) -> Unit = {},
+    onPilihKotaJadwal: () -> Unit = {},
+    onLewatiPilihKota: () -> Unit = {}
 ) {
     if (uiState.isLoading) {
         return
@@ -460,7 +580,11 @@ fun HomeScreenContent(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val daftarState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // Kepala hijau di bawah status bar: ikon putih selama kepala masih terlihat.
+        com.islami.Aha.ui.theme.IkonStatusBarTerang(aktif = daftarState.firstVisibleItemIndex == 0)
         LazyColumn(
+            state = daftarState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
@@ -469,13 +593,14 @@ fun HomeScreenContent(
                 HomeHeader(
                     isLoggedIn = uiState.isLoggedIn,
                     userName = uiState.userName,
-                    currentTime = uiState.currentTime,
                     gregorianDate = uiState.gregorianDate,
                     hijriDate = uiState.hijriDate,
                     location = uiState.location,
                     nextPrayerName = uiState.nextPrayerName,
-                    nextPrayerTimeRemaining = uiState.nextPrayerTimeRemaining,
+                    nextPrayerJam = uiState.nextPrayerJam,
+                    hitungMundur = uiState.hitungMundur,
                     nextPrayerProgress = uiState.nextPrayerProgress,
+                    jadwal = uiState.jadwalHarian,
                     prayerTimeStatusText = uiState.prayerTimeStatusText,
                     showRamadanSchedule = uiState.showRamadanScheduleCard,
                     ramadanImsakTime = uiState.ramadanImsakTime,
@@ -487,6 +612,17 @@ fun HomeScreenContent(
                     genderProfile = uiState.genderProfile,
                     onToggleHaidhMode = onToggleHaidhMode
                 )
+            }
+
+            // P2.1: tanpa lokasi & kota: tawarkan pilih kota sekali; selama jadwal perkiraan, banner kecil.
+            if (uiState.tawarkanPilihKota) {
+                item(key = "pilih_kota_jadwal") {
+                    com.islami.Aha.ui.home.components.TawaranPilihKota(onPilih = onPilihKotaJadwal, onLewati = onLewatiPilihKota)
+                }
+            } else if (uiState.jadwalPerkiraan) {
+                item(key = "jadwal_perkiraan") {
+                    com.islami.Aha.ui.home.components.BannerJadwalPerkiraan(onPilihKota = onPilihKotaJadwal)
+                }
             }
 
             // Permission banners
@@ -520,6 +656,28 @@ fun HomeScreenContent(
                 }
             }
 
+            if (uiState.tampilKartuIkut) {
+                item {
+                    com.islami.Aha.ui.home.components.AjakanPenelitianBanner(
+                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian
+                    )
+                }
+            }
+
+            if (uiState.perluTautkanAkun || uiState.anonimBelumTerkirim) {
+                item { com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun) }
+            }
+
+            if (uiState.tampilLengkapiProfil) {
+                item {
+                    com.islami.Aha.ui.home.components.LengkapiProfilBanner(
+                        onLengkapi = onLengkapiProfil,
+                        konfirmasiGender = uiState.konfirmasiGender != null,
+                        onNanti = onTundaLengkapiProfil
+                    )
+                }
+            }
+
             item { Spacer(modifier = Modifier.height(16.dp)) }
 
             // Category Cards
@@ -528,7 +686,8 @@ fun HomeScreenContent(
                     selectedCategory = uiState.selectedMainCategory,
                     comingSoonCategories = uiState.comingSoonCategories,
                     onSelectCategory = onSelectMainCategory,
-                    getBadge = { uiState.getCategoryBadge(it) }
+                    getBadge = { uiState.getCategoryBadge(it) },
+                    tampil = uiState::kategoriTampil
                 )
             }
 
@@ -539,11 +698,9 @@ fun HomeScreenContent(
                 HabitSectionHeader(
                     completedCount = uiState.completedHabitsCount,
                     totalCount = uiState.totalHabitsCount,
-                    progressTextOverride = if (uiState.isTilawahCategory) {
-                        "${uiState.tilawahHalamanToday} halaman"
-                    } else {
-                        null
-                    }
+                    progressTextOverride = uiState.habitHeaderLabel,
+                    judul = uiState.judulBagian,
+                    keterangan = uiState.keteranganBagian
                 )
             }
 
@@ -553,7 +710,9 @@ fun HomeScreenContent(
                     SubTabRow(
                         tabs = uiState.subTabDisplayNames,
                         selectedIndex = uiState.selectedSubTabIndex,
-                        onSelectTab = onSelectSubTab
+                        onSelectTab = onSelectSubTab,
+                        accent = androidx.compose.ui.graphics.Color(uiState.warnaSegmen.first),
+                        onAccent = androidx.compose.ui.graphics.Color(uiState.warnaSegmen.second)
                     )
                 }
                 item { Spacer(modifier = Modifier.height(8.dp)) }
@@ -563,16 +722,23 @@ fun HomeScreenContent(
             val selectedSubCategory = uiState.subTabCategories.getOrNull(uiState.selectedSubTabIndex)
             if (uiState.isDzikirCategory) {
                 item {
-                    DzikirCard(
-                        pagiDone = uiState.dzikirPagiDone,
-                        petangDone = uiState.dzikirPetangDone,
-                        onToggle = onToggleDzikir
-                    )
+                    if (uiState.dzikirHabits.isNotEmpty()) {
+                        DzikirCard(
+                            habits = uiState.dzikirHabits.map { it.copy(terbukaPukul = uiState.terbukaPukul("dzikir_${it.id}")) },
+                            onRecord = onRecordDzikir,
+                            onUndo = onUndoDzikir,
+                            onDelete = onDeleteDzikirHabit,
+                            onAdd = onNavigateToAddDzikir
+                        )
+                    } else {
+                        // Pintu masuk netral, bukan kartu progres 0/0.
+                        DzikirEntryCard(onAdd = onNavigateToAddDzikir)
+                    }
                 }
             } else if (uiState.isTilawahCategory) {
                 if (uiState.isTilawahIqroTab) {
                     // Iqro satu kelompok tampilan dengan Al-Qur'an; data tetap jenis_ibadah "iqro".
-                    item { IqroCard(progress = uiState.iqroProgress, onSave = onSaveIqro) }
+                    item { IqroSection(progress = uiState.iqroProgress, onSave = onSaveIqro) }
                 } else {
                     item {
                         TilawahQuranSection(
@@ -589,17 +755,13 @@ fun HomeScreenContent(
                         )
                     }
                 }
-                item { TanzilAttribution() }
             } else if (uiState.isComingSoon) {
                 item {
                     ComingSoonState(categoryName = uiState.selectedMainCategory)
                 }
             } else if (!uiState.isRamadanMonth && uiState.selectedMainCategory == CATEGORY_PUASA && selectedSubCategory == CATEGORY_PUASA_WAJIB) {
                 item {
-                    ComingSoonState(
-                        categoryName = "Ramadan (Puasa Wajib)",
-                        customMessage = "Fitur pelacakan puasa ini akan otomatis hadir di bulan Ramadan. Mari maksimalkan ibadah dengan Puasa Sunnah dulu ya!"
-                    )
+                    MenungguRamadan()
                 }
             } else if (uiState.showRamadanUnifiedCard) {
                 item {
@@ -612,16 +774,21 @@ fun HomeScreenContent(
                         } else {
                             null
                         },
-                        tarawihHabit = if (
+                        tarawihHabit = (if (
                             uiState.selectedMainCategory == CATEGORY_SHOLAT &&
                             selectedSubCategory == CATEGORY_SHOLAT_TARAWIH
                         ) {
                             uiState.ramadanTarawihHabit
                         } else {
                             null
-                        },
+                        })?.let(uiState::tampilanDefault),
                         onToggleHabitCompletion = onToggleHabitCompletion,
-                        onToggleHabitReminder = onToggleHabitReminder
+                        terbukaPukul = { h -> uiState.terbukaPukul(h) },
+                        onToggleHabitReminder = onToggleHabitReminder,
+                        currentTime = uiState.currentTime,
+                        puasaTertinggal = uiState.ramadanPuasaHabit?.let { uiState.tertinggal(it) } == true,
+                        onTertinggal = onTandaiTertinggal,
+                        onBatalTertinggal = onBatalkanTertinggal
                     )
                 }
             } else if (uiState.filteredHabits.isEmpty() && uiState.filteredSunnahHabits.isEmpty()) {
@@ -629,27 +796,64 @@ fun HomeScreenContent(
                     if (uiState.isHaidhMode && (uiState.selectedMainCategory == "Sholat" || uiState.selectedMainCategory == "Puasa")) {
                         HaidhEmptyState()
                     } else if (!uiState.isHaidhMode) {
-                        EmptyHabitState(onAddHabitClick = onNavigateToAddHabit)
+                        TabKosong(kategori = uiState.selectedMainCategory, onTambah = onNavigateToAddHabit)
                     }
                 }
             } else {
                 // Seed habits (from Room DB)
-                items(uiState.filteredHabits, key = { it.id }) { habit ->
+                items(uiState.filteredHabits, key = { it.id }) { asliHabit ->
+                    val habit = uiState.tampilanDefault(asliHabit)
                     HomeHabitItem(
                         habit = habit,
                         onCheckedChange = { onToggleHabitCompletion(habit) },
                         onToggleReminder = { onToggleHabitReminder(habit) },
                         currentTime = uiState.currentTime,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        jamDicatat = uiState.jamDicatat(habit),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        tertinggal = uiState.tertinggal(habit),
+                        onTertinggal = if (uiState.sholatWajib(habit)) ({ onTandaiTertinggal(habit) }) else null,
+                        onBatalTertinggal = { onBatalkanTertinggal(habit) },
+                        opsiJumat = uiState.opsiJumat(habit),
+                        onGantiTengahHari = { keDzuhur -> onGantiTengahHari(habit, keDzuhur) },
+                        terkunci = uiState.terkunci(habit),
+                        caraSholat = uiState.caraSholat(habit),
+                        // Jumat selalu berjamaah di masjid: tanpa pilihan.
+                        onCaraSholat = if (uiState.sholatWajib(habit) &&
+                            uiState.detailSholat(habit) != com.islami.Aha.data.research.ResearchSchema.Detail.JUMAT
+                        ) ({ cara -> onGantiCaraSholat(habit, cara) }) else null,
+                        dzikirSetelah = uiState.dzikirSetelah(habit),
+                        udzur = uiState.udzur(habit),
+                        onDzikirSetelah = { catat -> onDzikirSetelahSholat(habit, catat) },
+                        terbukaPukul = uiState.terbukaPukul(habit)
                     )
                 }
                 // User-added sunnah habits (from AddHabitScreen)
-                items(uiState.filteredSunnahHabits, key = { it.id }) { sunnahHabit ->
+                items(uiState.filteredSunnahHabits, key = { it.id }) { asli ->
+                    val sunnahHabit = uiState.tampilanSunnah(asli)
                     SunnahHabitCard(
                         sunnahHabit = sunnahHabit,
+                        terbukaPukul = if (sunnahHabit.isCompletedToday) null else uiState.terbukaPukul("sunnah_${sunnahHabit.id}"),
                         onToggleComplete = { onToggleSunnahCompletion(sunnahHabit.id) },
                         onToggleReminder = { onToggleSunnahReminder(sunnahHabit.id) },
-                        onDelete = { onDeleteSunnah(sunnahHabit.id) }
+                        onDelete = { onDeleteSunnah(sunnahHabit.id) },
+                        currentTime = uiState.currentTime,
+                        tertinggal = uiState.tertinggal(sunnahHabit),
+                        onTertinggal = if (uiState.bisaTertinggal(sunnahHabit)) ({ onTandaiTertinggalSunnah(sunnahHabit) }) else null,
+                        onBatalTertinggal = { onBatalkanTertinggalSunnah(sunnahHabit) }
+                    )
+                }
+            }
+
+            if (uiState.selectedMainCategory == CATEGORY_PUASA) {
+                item(key = "puasa_mendatang") {
+                    val daftarPuasa = androidx.compose.runtime.remember(uiState.gregorianDate) {
+                        com.islami.Aha.util.PuasaMendatang.hitung()
+                    }
+                    PuasaMendatangCard(
+                        daftar = daftarPuasa,
+                        namaHabitAda = uiState.sunnahHabits.map { it.name.lowercase() }.toSet(),
+                        modeCuti = uiState.isHaidhMode,
+                        onJadikanHabit = onJadikanHabitPuasa
                     )
                 }
             }
@@ -664,6 +868,7 @@ fun HomeScreenContent(
                     )
             }
         }
+        com.islami.Aha.ui.theme.ScrimStatusBar(daftarState, warnaKepala = androidx.compose.ui.graphics.Color(0xFF0B6B52))
     }
 }
 

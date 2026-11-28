@@ -1,6 +1,6 @@
 ﻿<?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Islamic Tracker</string>
+    <string name="app_name">Aha</string>
     <string name="save_sunnah_worship">Simpan Ibadah Sunnah</string>
     <string name="category_heading">Kategori</string>
     <string name="select_worship_heading">Pilih Ibadah</string>
@@ -289,10 +289,10 @@
     <string name="profile_edit_username_cd">Edit username</string>
     <string name="profile_edit_username_title">Ubah Username</string>
     <string name="profile_name_label">Nama</string>
-    <string name="profile_edit_profile_title">Edit Profil</string>
+    <string name="profile_edit_profile_title">Ubah profil</string>
     <string name="profile_photo_new_badge">Baru</string>
     <string name="profile_pick_photo_action">Pilih Foto</string>
-    <string name="profile_remove_photo_action">Hapus Foto</string>
+    <string name="profile_remove_photo_action">Hapus foto</string>
     <string name="profile_username_label">Username</string>
     <plurals name="profile_username_locked_days_format">
         <item quantity="one">Bisa diubah lagi dalam %1$d hari</item>
@@ -323,8 +323,8 @@
     <string name="statistic_category_weekly_format">%1$d/%2$d minggu ini</string>
     <string name="statistic_coming_soon_title">Statistik Dzikir &amp; Tilawah</string>
     <string name="statistic_coming_soon_desc">akan tersedia segera!</string>
-    <string name="privacy_policy_url">https://aha-islamic-tracker.github.io/Habit-Tracker-Islami/privacy-policy.html</string>
-    <string name="terms_of_service_url">https://aha-islamic-tracker.github.io/Habit-Tracker-Islami/terms-of-service.html</string>
+    <string name="privacy_policy_url">https://aha-jurnal-ibadah-muslim.web.app/privacy-policy.html</string>
+    <string name="terms_of_service_url">https://aha-jurnal-ibadah-muslim.web.app/terms-of-service.html</string>
     <string name="home_haidh_mode_active">Sedang Mode Cuti Ibadah</string>
     <string name="home_haidh_mode_desc">Ibadah Sholat dan Puasa ditiadakan selama masa haidh.\n\nJangan lupa matikan mode ini di menu Pengaturan ketika sudah suci kembali ya!</string>
     <string name="home_haidh_mode_label">Mode Cuti</string>
@@ -383,4 +383,6 @@
     <string name="home_tutorial_step1">Klik tombol (+) untuk menambahkan target ibadah Fardhu atau Sunnah.</string>
     <string name="home_tutorial_step2">Centang saat ibadah selesai. Aktifkan Mode Cuti Haidh saat berhalangan agar rekor tidak terputus.</string>
     <string name="home_tutorial_step3">Pantau grafik perkembangan ibadahmu di menu Statistik.</string>
+    <string name="widget_sedang_nama">Aha · Sholat hari ini</string>
+    <string name="widget_sedang_deskripsi">Sholat berikutnya dan lima waktu hari ini. Ukurannya bisa diubah.</string>
 </resources>

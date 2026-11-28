@@ -1,0 +1,3 @@
+﻿user_id,jenis_kelamin,kelompok_umur,status_aktivitas,jumlah_minggu_tercatat,jumlah_minggu_masuk_dataset,total_hari_aktif,total_checklist_bulan,rata_checklist_harian_bulan,rata_kelengkapan_sholat_wajib
+u_dummy_01,laki_laki,muda,mahasiswa,1,1,7,41,5.857,0.943
+u_dummy_02,perempuan,dewasa,pekerja,1,1,7,33,4.714,1

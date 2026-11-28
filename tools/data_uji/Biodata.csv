@@ -1,0 +1,3 @@
+﻿user_id,jenis_kelamin,umur,kelompok_umur,status_aktivitas,domisili_kabkota,provinsi,negara,sumber_domisili,pilihan_awal,manufaktur,izin_lokasi,izin_notifikasi,status_login,tanggal_mulai,disetujui_pada,ditarik_pada,memenuhi_syarat
+u_dummy_01,laki_laki,21,muda,mahasiswa,Kota Kediri,Jawa Timur,Indonesia,gps,dhuha; rawatib,samsung,ya,ya,google,2026-12-01 03:40,2026-12-01 03:41,,ya
+u_dummy_02,perempuan,36,dewasa,pekerja,Kabupaten Kediri,Jawa Timur,Indonesia,manual,dzikir_pagi; dzikir_petang; bacaan_harian,xiaomi,tidak,ya,email,2026-12-01 03:50,2026-12-01 03:51,,ya

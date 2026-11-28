@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Matahari kecil di pojok widget (pagi-sore). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#59FFE08A" android:pathData="M12,1a11,11 0,1 0,0.001 0z" />
+    <path android:fillColor="#FFFFE08A" android:pathData="M12,6a6,6 0,1 0,0.001 0z" />
+</vector>

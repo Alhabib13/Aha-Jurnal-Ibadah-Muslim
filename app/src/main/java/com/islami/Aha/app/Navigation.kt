@@ -3,8 +3,10 @@ package com.islami.Aha.app
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -15,8 +17,13 @@ import androidx.compose.animation.core.tween
 import com.islami.Aha.ui.addhabit.AddHabitScreen
 import com.islami.Aha.ui.auth.LoginScreen
 import com.islami.Aha.ui.auth.RegisterScreen
+import com.islami.Aha.ui.components.LayarPenuh
+import com.islami.Aha.ui.domisili.PilihDomisili
+import com.islami.Aha.ui.home.AlurIkutPenelitian
 import com.islami.Aha.ui.home.HomeScreen
+import com.islami.Aha.ui.home.LengkapiProfilLayar
 import com.islami.Aha.ui.notification.NotificationScreen
+import com.islami.Aha.ui.onboarding.PanduanPengingatLayar
 import com.islami.Aha.ui.profile.ProfileScreen
 import com.islami.Aha.ui.settings.LegalDocumentActivity
 import com.islami.Aha.ui.settings.SettingsScreen
@@ -24,6 +31,9 @@ import com.islami.Aha.ui.splash.SplashScreen
 import com.islami.Aha.ui.statistic.StatisticScreen
 
 private const val TRANSIENT_SNACKBAR_KEY = "transient_snackbar"
+
+/** Kategori awal Add Habit (dipakai pintu masuk Dzikir di Beranda). */
+const val ADD_HABIT_KATEGORI_KEY = "add_habit_kategori"
 
 sealed class Screen(val route: String) {
     object Splash : Screen("splash")
@@ -36,7 +46,28 @@ sealed class Screen(val route: String) {
     object Notification : Screen("notification")
     object Profile : Screen("profile")
     object Settings : Screen("settings")
+    object PrivacyData : Screen("privacy_data")
+    object AccountSecurity : Screen("account_security")
+
+    // Layar selayar penuh (dulu dialog). Di Android 15+ jendela dialog tidak setinggi layar, sehingga
+    // tombol bawahnya terpotong; sebagai layar biasa insetnya diurus LayarPenuh.
+    object IkutPenelitian : Screen("ikut_penelitian")
+    object LengkapiProfil : Screen("lengkapi_profil")
+    object PanduanPengingat : Screen("panduan_pengingat")
+    object PilihDomisili : Screen("pilih_domisili")
+    /** P2.1: kota untuk jadwal sholat (tanpa lokasi); disimpan di HP saja. */
+    object PilihKotaJadwal : Screen("pilih_kota_jadwal")
 }
+
+/** Layar yang mengurus sendiri inset bilah status & navigasi: Scaffold tidak boleh menambahkannya lagi. */
+val ruteInsetSendiri: Set<String> = setOf(
+    Screen.Onboarding.route,
+    Screen.IkutPenelitian.route,
+    Screen.LengkapiProfil.route,
+    Screen.PanduanPengingat.route,
+    Screen.PilihDomisili.route,
+    Screen.PilihKotaJadwal.route
+)
 
 @Composable
 fun AhaNavHost(
@@ -76,12 +107,14 @@ fun AhaNavHost(
                         popUpTo(Screen.Onboarding.route) { inclusive = true }
                     }
                 },
-                onNavigateToSettings = {
+                onNavigateToLogin = {
+                    // Sudah punya akun: profil dipulihkan dari server setelah login,
+                    // persetujuan penelitian ditanyakan di Beranda.
                     com.islami.Aha.util.UserPreferencesManager.setHasSeenOnboarding()
                     navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Onboarding.route) { inclusive = true }
                     }
-                    navController.navigate(Screen.Settings.route)
+                    navController.navigate(Screen.Login.route)
                 }
             )
         }
@@ -149,17 +182,72 @@ fun AhaNavHost(
                     backStackEntry.savedStateHandle.remove<String>(TRANSIENT_SNACKBAR_KEY)
                 },
                 onNavigateToAddHabit = { navController.navigate(Screen.AddHabit.route) },
-                onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                onNavigateToAddDzikir = {
+                    navController.navigate(Screen.AddHabit.route)
+                    // Entri baru: buka Add Habit langsung di kategori Dzikir.
+                    navController.currentBackStackEntry?.savedStateHandle?.set(ADD_HABIT_KATEGORI_KEY, "dzikir")
+                },
+                onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                onNavigateToLogin = { navController.navigate(Screen.Login.route) },
+                onIkutPenelitian = { bukaLayar(navController, Screen.IkutPenelitian) },
+                onLengkapiProfil = { bukaLayar(navController, Screen.LengkapiProfil) },
+                onPilihKotaJadwal = { bukaLayar(navController, Screen.PilihKotaJadwal) }
+            )
+        }
+
+        composable(Screen.PilihKotaJadwal.route) { entry ->
+            val beranda = remember(entry) { navController.getBackStackEntry(Screen.Home.route) }
+            val vm: com.islami.Aha.ui.home.HomeViewModel = hiltViewModel(beranda)
+            val tutup = { tutupLayar(navController, Screen.PilihKotaJadwal) }
+            LayarPenuh(onTutup = tutup) {
+                PilihDomisili(
+                    onPilih = { prov, kab -> vm.pilihKotaJadwal(prov, kab); tutup() },
+                    onLewati = { vm.tutupTawaranPilihKota(); tutup() },
+                    judulProvinsi = "Pilih kota untuk jadwal sholat",
+                    keterangan = "Dipakai untuk menghitung jadwal sholat di HP ini saja. Tidak dikirim ke server."
+                )
+            }
+        }
+
+        // Memakai HomeViewModel milik Beranda (satu keadaan ajakan / persetujuan).
+        composable(Screen.IkutPenelitian.route) { entry ->
+            val context = LocalContext.current
+            val beranda = remember(entry) { navController.getBackStackEntry(Screen.Home.route) }
+            AlurIkutPenelitian(
+                viewModel = hiltViewModel(beranda),
+                onTutup = { tutupLayar(navController, Screen.IkutPenelitian) },
+                onOpenPrivacyPolicy = {
+                    context.startActivity(
+                        Intent(context, LegalDocumentActivity::class.java).apply {
+                            putExtra(LegalDocumentActivity.EXTRA_DOCUMENT_TYPE, LegalDocumentActivity.DOC_PRIVACY)
+                        }
+                    )
+                }
+            )
+        }
+
+        composable(Screen.LengkapiProfil.route) { entry ->
+            val beranda = remember(entry) { navController.getBackStackEntry(Screen.Home.route) }
+            LengkapiProfilLayar(
+                viewModel = hiltViewModel(beranda),
+                onTutup = { tutupLayar(navController, Screen.LengkapiProfil) }
             )
         }
 
         composable(Screen.Statistic.route) {
-            StatisticScreen() // Navigasi dikelola oleh BottomNav
+            StatisticScreen(
+                onNavigateToAddHabit = { navController.navigate(Screen.AddHabit.route) },
+                onNavigateToAddDzikir = {
+                    navController.navigate(Screen.AddHabit.route)
+                    navController.currentBackStackEntry?.savedStateHandle?.set(ADD_HABIT_KATEGORI_KEY, "dzikir")
+                }
+            )
         }
 
-        composable(Screen.AddHabit.route) {
+        composable(Screen.AddHabit.route) { backStackEntry ->
             val context = LocalContext.current
             AddHabitScreen(
+                bukaKategoriDzikir = backStackEntry.savedStateHandle.get<String>(ADD_HABIT_KATEGORI_KEY) == "dzikir",
                 onNavigateBack = { navController.popBackStack() },
                 onHabitSaved = {
                     navController.previousBackStackEntry?.savedStateHandle?.set(
@@ -182,22 +270,64 @@ fun AhaNavHost(
             )
         }
 
+        composable(Screen.PrivacyData.route) {
+            com.islami.Aha.ui.settings.PrivacyDataScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onPilihDomisili = { bukaLayar(navController, Screen.PilihDomisili) },
+                onTautkanAkun = { navController.navigate(Screen.Login.route) }
+            )
+        }
+
+        composable(Screen.PilihDomisili.route) { entry ->
+            val privasi = remember(entry) { navController.getBackStackEntry(Screen.PrivacyData.route) }
+            com.islami.Aha.ui.settings.PilihDomisiliLayar(
+                viewModel = hiltViewModel(privasi),
+                onTutup = { tutupLayar(navController, Screen.PilihDomisili) }
+            )
+        }
+
+        composable(Screen.PanduanPengingat.route) {
+            val tutup = { tutupLayar(navController, Screen.PanduanPengingat) }
+            LayarPenuh(onTutup = tutup) {
+                PanduanPengingatLayar(labelLanjut = "Selesai", onLanjut = tutup)
+            }
+        }
+
         composable(Screen.Settings.route) {
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToLogin = { message ->
-                    navController.navigate(Screen.Login.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                    if (!message.isNullOrBlank()) {
-                        navController.currentBackStackEntry?.savedStateHandle?.set(
-                            TRANSIENT_SNACKBAR_KEY,
-                            message
-                        )
-                    }
-                }
+                onNavigateToPrivacyData = { navController.navigate(Screen.PrivacyData.route) },
+                onNavigateToAccountSecurity = { navController.navigate(Screen.AccountSecurity.route) },
+                onNavigateToPanduanPengingat = { bukaLayar(navController, Screen.PanduanPengingat) },
+                onNavigateToLogin = { message -> navigateToLoginAfterAccountExit(navController, message) }
             )
         }
+
+        composable(Screen.AccountSecurity.route) {
+            com.islami.Aha.ui.settings.AccountSecurityScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToLogin = { message -> navigateToLoginAfterAccountExit(navController, message) }
+            )
+        }
+    }
+}
+
+private fun bukaLayar(navController: NavHostController, layar: Screen) {
+    navController.navigate(layar.route) { launchSingleTop = true }
+}
+
+/** Menutup [layar] bila masih di tumpukan (ketukan ganda tidak ikut menutup layar di bawahnya). */
+private fun tutupLayar(navController: NavHostController, layar: Screen) {
+    navController.popBackStack(layar.route, inclusive = true)
+}
+
+/** Setelah keluar / hapus akun: ke Login, buang tumpukan Beranda, opsional tampilkan pesan. */
+private fun navigateToLoginAfterAccountExit(navController: NavHostController, message: String?) {
+    navController.navigate(Screen.Login.route) {
+        popUpTo(Screen.Home.route) { inclusive = true }
+        launchSingleTop = true
+    }
+    if (!message.isNullOrBlank()) {
+        navController.currentBackStackEntry?.savedStateHandle?.set(TRANSIENT_SNACKBAR_KEY, message)
     }
 }

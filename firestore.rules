@@ -4,11 +4,12 @@ service cloud.firestore {
     return request.auth != null;
   }
 
+  // Admin HANYA lewat custom claim di token (diberikan dari server/Admin SDK).
+  // Jangan membaca dokumen yang bisa ditulis pengguna sendiri (mis. meta/profile).
   function isAdmin() {
     return isSignedIn() && (
       request.auth.token.admin == true ||
-      request.auth.token.role == "admin" ||
-      get(/databases/$(database)/documents/users/$(request.auth.uid)/meta/profile).data.role == "admin"
+      request.auth.token.role == "admin"
     );
   }
 
@@ -16,10 +17,32 @@ service cloud.firestore {
     return isSignedIn() && request.auth.uid == userId;
   }
 
+  // Semua field yang pernah ditulis aplikasi ke meta/profile (avatarUrl = versi lama).
+  function profileFields() {
+    return ["name", "email", "genderProfile", "rentangUsia", "izinWali", "isHaidhMode",
+            "haidhDates", "avatarBase64", "avatarUrl", "lastUsernameChangedAt", "updatedAt"];
+  }
+
+  // Field di luar daftar ditolak. Saat update hanya field yang BERUBAH yang diperiksa,
+  // supaya dokumen lama yang terlanjur punya field lain tetap bisa diperbarui.
+  function profileKeysDikenal() {
+    return request.resource.data.keys().hasOnly(profileFields());
+  }
+
+  function profileUbahanDikenal() {
+    return request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields());
+  }
+
   function validProfileWrite(data) {
-    return (!("name" in data) || (data.name is string && data.name.size() > 0 && data.name.size() <= 100))
+    return (!("updatedAt" in data) || data.updatedAt is timestamp)
+        && (!("avatarUrl" in data) || data.avatarUrl == null || data.avatarUrl is string)
+        && (!("name" in data) || (data.name is string && data.name.size() > 0 && data.name.size() <= 100))
         && (!("email" in data) || (data.email is string && data.email.size() <= 254))
-        && (!("genderProfile" in data) || data.genderProfile is string)
+        && (!("genderProfile" in data) || data.genderProfile in ["UNSPECIFIED", "MALE", "FEMALE"])
+        // Kode baru (v1.2.0, sama dengan skema penelitian) + kode lama agar dokumen lama tetap bisa diperbarui.
+        && (!("rentangUsia" in data) || data.rentangUsia in ["<15", "15-18", "19-25", "26-35", ">35",
+                                                             "<13", "13-17", "18+"])
+        && (!("izinWali" in data) || data.izinWali is bool)
         && (!("isHaidhMode" in data) || data.isHaidhMode is bool)
         && (!("haidhDates" in data) || data.haidhDates is list)
         && (
@@ -35,6 +58,18 @@ service cloud.firestore {
              !("lastUsernameChangedAt" in data) ||
              data.lastUsernameChangedAt is int
            );
+  }
+
+  // Profil ibadah permanen: sekali MALE/FEMALE tersimpan, tidak bisa diganti (termasuk
+  // dikosongkan). Koreksi hanya lewat hapus akun atau admin di Firebase Console.
+  // SEMENTARA: kunci hanya untuk dokumen yang sudah melewati onboarding v1.2.0 (punya
+  // rentangUsia). v1.1.1 di Play Store masih punya pilihan ganti jenis kelamin dan selalu
+  // mengirim genderProfile bersama Mode Cuti; tanpa pengecualian ini sinkron Mode Cuti-nya
+  // ikut ditolak. Hapus baris rentangUsia setelah v1.1.1 tidak dipakai lagi.
+  function genderTidakBerubah() {
+    return !("rentangUsia" in resource.data)
+        || !(resource.data.get("genderProfile", "UNSPECIFIED") in ["MALE", "FEMALE"])
+        || request.resource.data.get("genderProfile", "UNSPECIFIED") == resource.data.genderProfile;
   }
 
   // Validasi field sunnah_habits: hanya field yang dikenal oleh app yang boleh ditulis.
@@ -82,26 +117,121 @@ service cloud.firestore {
   // persis dengan com.islami.Aha.data.research.ResearchSchema.
   // ===================================================================
 
+  // Kunci wajib profil penelitian. Paket 3: rentang_umur tidak lagi wajib (umur angka menggantikannya;
+  // versi lama tetap mengirimnya).
   function profilFields() {
-    return ["jenis_kelamin", "rentang_umur", "status_aktivitas", "tanggal_mulai"];
+    return ["jenis_kelamin", "status_aktivitas", "tanggal_mulai", "pilihan_awal"];
+  }
+
+  // Paket 3 (semua opsional; versi lama tidak mengirimnya). Sama dengan ResearchSchema.Profil.
+  //   umur: angka tahun, peserta minimal 18 (di bawah 18 tidak ditawari ikut penelitian).
+  //   domisili_kabkota / provinsi / negara: nama wilayah (reverse geocoding di HP atau pilih manual),
+  //     tanpa koordinat. sumber_domisili: gps / manual / jaringan (izin lokasi ditolak: hanya negara
+  //     dari SIM/jaringan HP).
+  //   izin_lokasi / izin_notifikasi: boolean. status_login: google / email / anonim.
+  function profilFieldsPaket3() {
+    return ["rentang_umur", "umur", "domisili_kabkota", "provinsi", "negara", "sumber_domisili",
+            "izin_lokasi", "izin_notifikasi", "status_login"];
+  }
+
+  function namaWilayahSah(data, kunci) {
+    return !(kunci in data) || data[kunci] == null
+        || (data[kunci] is string && data[kunci].size() >= 1 && data[kunci].size() <= 100);
+  }
+
+  function validProfilPaket3(data) {
+    return (!("umur" in data) || (data.umur is int && data.umur >= 18 && data.umur <= 120))
+        && namaWilayahSah(data, "domisili_kabkota")
+        && namaWilayahSah(data, "provinsi")
+        && namaWilayahSah(data, "negara")
+        && (!("sumber_domisili" in data) || data.sumber_domisili in ["gps", "manual", "jaringan"])
+        && (!("izin_lokasi" in data) || data.izin_lokasi is bool)
+        && (!("izin_notifikasi" in data) || data.izin_notifikasi is bool)
+        && (!("status_login" in data) || data.status_login in ["google", "email", "anonim"]);
+  }
+
+  // Snapshot ibadah yang dicentang di onboarding. null = tidak menjawab, [] = belum ada yang rutin.
+  // Sama dengan ResearchSchema.Profil.PILIHAN_AWAL_VALUES.
+  function pilihanAwalValues() {
+    return ["dhuha", "tahajud", "witir", "rawatib",
+            "senin_kamis", "ayyamul_bidh", "daud",
+            "dzikir_bada_sholat", "dzikir_pagi", "dzikir_petang", "dzikir_sebelum_tidur",
+            "istighfar", "sholawat", "tahlil", "asmaul_husna",
+            "bacaan_harian", "hafalan", "iqro"];
+  }
+
+  // users/{uid} HANYA untuk peserta penelitian: profil lengkap wajib ada.
+  // manufaktur (merek HP, untuk keandalan notifikasi per merek) ikut profil, opsional.
+  //   kode_responden: kode dari peneliti untuk responden yang direkrut langsung (opsional).
+  //   disetujui_pada: waktu server saat profil pertama dikirim setelah menyetujui penelitian.
+  //   ditarik_pada: waktu server saat pemiliknya berhenti ikut penelitian (lihat ditarikSah).
+  //   jumlah_dibatalkan: berapa kali centang sholat wajib dibatalkan di HP (A2, indikator kualitas
+  //     data; opsional, versi lama tidak mengirimnya).
+  //   jenis_build: debug / rilis (BuildConfig). Profil debug dibuang skrip ekspor. Opsional.
+  function validDokumenUser(data) {
+    return data.keys().hasOnly(profilFields().concat(["manufaktur", "kode_responden", "disetujui_pada", "ditarik_pada",
+                                                      "jumlah_dibatalkan", "jenis_build"]).concat(profilFieldsPaket3()))
+        && validProfilPenelitian(data)
+        && validProfilPaket3(data)
+        && (!("manufaktur" in data)
+            || (data.manufaktur is string && data.manufaktur.size() >= 1 && data.manufaktur.size() <= 64))
+        && (!("kode_responden" in data)
+            || (data.kode_responden is string && data.kode_responden.matches("^[A-Za-z0-9-]{4,20}$")))
+        && (!("jumlah_dibatalkan" in data)
+            || (data.jumlah_dibatalkan is int && data.jumlah_dibatalkan >= 0 && data.jumlah_dibatalkan <= 100000))
+        && (!("jenis_build" in data) || data.jenis_build in ["debug", "rilis"]);
+  }
+
+  // Persetujuan penelitian = syarat dokumen users/{uid}: wajib ada sejak dibuat dan tidak
+  // berubah. Profil lama (sebelum field ini ada) boleh mendapatkannya sekali, dengan waktu server.
+  function disetujuiSaatDibuat() {
+    return request.resource.data.get("disetujui_pada", null) == request.time;
+  }
+
+  // ditarik_pada: tidak ada saat dibuat; sesudahnya hanya boleh diisi dengan waktu server,
+  // dibiarkan, atau dihapus (pemiliknya setuju lagi). Tidak bisa dipalsukan ke waktu lain.
+  function ditarikSah() {
+    return !("ditarik_pada" in request.resource.data)
+        || request.resource.data.ditarik_pada == request.time
+        || (("ditarik_pada" in resource.data)
+            && request.resource.data.ditarik_pada == resource.data.ditarik_pada);
+  }
+
+  function disetujuiTetap() {
+    return ("disetujui_pada" in resource.data)
+        ? request.resource.data.get("disetujui_pada", null) == resource.data.disetujui_pada
+        : (!("disetujui_pada" in request.resource.data) || request.resource.data.disetujui_pada == request.time);
+  }
+
+  // users/{uid}/meta/notifikasi: token FCM perangkat. Terpisah dari profil penelitian supaya
+  // pengguna yang menolak penelitian tetap bisa menerima notifikasi tanpa dokumen users/{uid}.
+  function validTokenFcm(data) {
+    return data.keys().hasOnly(["fcm_token", "fcm_token_diperbarui"])
+        && data.keys().hasAll(["fcm_token", "fcm_token_diperbarui"])
+        && data.fcm_token is string
+        && data.fcm_token.size() >= 1 && data.fcm_token.size() <= 4096
+        && data.fcm_token_diperbarui == request.time;
   }
 
   function validProfilPenelitian(data) {
-    return data.keys().hasOnly(profilFields())
-        && data.keys().hasAll(profilFields())
+    return data.keys().hasAll(profilFields())
         && data.jenis_kelamin in ["laki_laki", "perempuan"]
-        && (data.rentang_umur == null
+        && (data.get("rentang_umur", null) == null
             || data.rentang_umur in ["<15", "15-18", "19-25", "26-35", ">35"])
         && (data.status_aktivitas == null
             || data.status_aktivitas in ["pelajar", "mahasiswa", "pekerja", "lainnya"])
-        && data.tanggal_mulai is timestamp;
+        && data.tanggal_mulai is timestamp
+        && (data.pilihan_awal == null
+            || (data.pilihan_awal is list && data.pilihan_awal.size() <= 18
+                && data.pilihan_awal.hasOnly(pilihanAwalValues())));
   }
 
   function logFields() {
     return [
       "user_id", "tanggal", "jenis_ibadah", "nama_detail", "nama_detail_asli",
       "status", "jumlah", "jilid", "jam_pencatatan", "sumber_pencatatan",
-      "jumlah_ayat", "juz", "offset_waktu", "selisih_menit_dari_adzan"
+      "jumlah_ayat", "juz", "offset_waktu", "selisih_menit_dari_adzan",
+      "mode_pencatatan", "waktu_dzikir", "target_hitungan", "durasi_detik"
     ];
   }
 
@@ -118,12 +248,15 @@ service cloud.firestore {
   // nama_detail yang sah per jenis_ibadah. iqro & qadha_sholat wajib null.
   function detailPerJenis() {
     return {
-      "sholat_wajib": ["subuh", "dzuhur", "ashar", "maghrib", "isya"],
+      // "jumat" = slot tengah hari laki-laki di hari Jumat, menggantikan "dzuhur".
+      "sholat_wajib": ["subuh", "dzuhur", "jumat", "ashar", "maghrib", "isya"],
       "sholat_sunnah": ["tahajud", "dhuha", "rawatib", "witir", "tarawih",
                         "taubat", "istikharah", "sunnah_lainnya"],
       "puasa": ["senin_kamis", "ayyamul_bidh", "daud", "syawal", "ramadan",
                 "qadha", "nazar", "sunnah_lainnya"],
-      "dzikir": ["pagi", "petang"],
+      // Slug katalog dzikir (assets/dzikir_katalog.json), sama dengan ResearchSchema.
+      "dzikir": ["dzikir_bada_sholat", "dzikir_pagi", "dzikir_petang", "dzikir_sebelum_tidur",
+                 "istighfar", "sholawat", "tahlil", "asmaul_husna", "dzikir_lainnya"],
       "tilawah": ["bacaan_harian", "hafalan", "murajaah"]
     };
   }
@@ -139,13 +272,17 @@ service cloud.firestore {
   //   slot tetap        {uid}_{tanggal}_{jenis}_{detail}
   //   iqro              {uid}_{tanggal}_iqro
   //   sunnah_lainnya    {uid}_{tanggal}_{jenis}_sunnah_lainnya_{idLokal}
+  //   dzikir            {uid}_{tanggal}_dzikir_{slug}_{idHabit}_{sesiMs}  (satu baris per SESI;
+  //                     sesiMs = epoch ms 13 digit saat sesi dibuat -> percobaan ulang menimpa)
   //   tilawah           {uid}_{tanggal}_tilawah_{detail}_{idSesi}  (banyak sesi per hari)
   //   qadha_sholat      {uid}_{tanggal}_qadha_sholat_{idLokal}
   function validLogId(data, logId) {
     let prefix = request.auth.uid + "_" + data.tanggal + "_" + data.jenis_ibadah;
     let idLokal = "_[A-Za-z0-9-]{1,64}";
     return logId.size() <= 200 && (
-      data.jenis_ibadah == "tilawah"
+      data.jenis_ibadah == "dzikir"
+        ? logId.matches(prefix + "_" + data.nama_detail + "_[A-Za-z0-9-]{1,64}_[0-9]{13}")
+        : data.jenis_ibadah == "tilawah"
         ? logId.matches(prefix + "_" + data.nama_detail + idLokal)
         : data.jenis_ibadah == "qadha_sholat"
         ? logId.matches(prefix + idLokal)
@@ -162,21 +299,108 @@ service cloud.firestore {
   // MENUNGGU VALIDASI PAKAR: cakupan udzur adalah keputusan fiqih. Tilawah saat
   // haid masih khilafiyah; posisi netral sementara = tidak dibuatkan baris apa pun.
   // Sinkron dengan ResearchSchema.JENIS_BOLEH_UDZUR.
+  // "tidak" untuk puasa & sholat sunnah/qadha hanya sebagai pengakuan lewat tombol Tertinggal
+  // (jam + sumber wajib, lihat validJamDanSumber); tidak pernah hasil penyimpulan.
   function validStatus(data) {
     return data.status == "dikerjakan"
         || (data.status == "tidak" && data.jenis_ibadah in ["sholat_wajib", "dzikir"])
+        || (data.status == "tidak" && data.jenis_ibadah in ["sholat_sunnah", "qadha_sholat", "puasa"]
+            && data.sumber_pencatatan != null)
         || (data.status == "udzur" && data.jenis_ibadah in ["sholat_wajib", "puasa"]);
   }
 
-  // Jam & sumber hanya ada untuk tindakan nyata pengguna (dikerjakan).
-  // Baris "tidak"/"udzur" adalah hasil penyimpulan aplikasi -> keduanya null.
+  // Jam & sumber hanya ada untuk tindakan nyata pengguna.
+  // - dikerjakan: keduanya wajib. dari_notifikasi = tombol di notifikasi; dari_notifikasi_dibuka =
+  //   badan notifikasi diketuk lalu ibadah itu dicatat di aplikasi; buka_aplikasi = inisiatif sendiri.
+  // - "tidak" dari tombol "Tertinggal" (sholat wajib saja): jam = saat menekan, sumber =
+  //   dari_notifikasi (tombol di notifikasi) atau buka_aplikasi (tombol di kartu Beranda).
+  //   Pengakuan langsung pengguna, beda dari "tidak" hasil penyimpulan.
+  // - "tidak"/"udzur" hasil penyimpulan aplikasi: keduanya null.
+  // - "udzur" dari Mode Cuti sejak perbaikan A1-A4: jam null, sumber "otomatis_mode_cuti"
+  //   (baris lama dengan sumber null tetap sah).
   // "tidak_diketahui" = versi aplikasi yang belum bisa membedakan notifikasi vs
   // buka aplikasi (sebelum Tahap 4). Pipeline membuang baris bernilai ini.
   function validJamDanSumber(data) {
     return data.status == "dikerjakan"
         ? (data.jam_pencatatan is timestamp
-           && data.sumber_pencatatan in ["dari_notifikasi", "buka_aplikasi", "tidak_diketahui"])
-        : (data.jam_pencatatan == null && data.sumber_pencatatan == null);
+           && (data.sumber_pencatatan in ["dari_notifikasi", "dari_notifikasi_dibuka", "buka_aplikasi",
+                                          "tidak_diketahui"]
+               // Paket 2: jawaban "sudah" atas pertanyaan Mode Cuti (jam = jam sholat yang dipilih).
+               || (data.sumber_pencatatan == "konfirmasi_mode_cuti" && data.jenis_ibadah == "sholat_wajib")))
+        : (data.jam_pencatatan == null && data.sumber_pencatatan == null)
+          || (data.status == "tidak"
+              && data.jenis_ibadah in ["sholat_wajib", "sholat_sunnah", "qadha_sholat", "puasa"]
+              && data.jam_pencatatan is timestamp
+              && data.sumber_pencatatan in ["dari_notifikasi", "buka_aplikasi"])
+          || (data.status == "udzur"
+              && data.jam_pencatatan == null
+              && data.sumber_pencatatan == "otomatis_mode_cuti")
+          // Paket 2: jawaban "belum" saat haid mulai di tengah waktu (jam = saat menjawab).
+          || (data.status == "udzur"
+              && data.jenis_ibadah == "sholat_wajib"
+              && data.jam_pencatatan is timestamp
+              && data.sumber_pencatatan == "konfirmasi_mode_cuti");
+  }
+
+  // Paket 2 (opsional): penanda kasus batas Mode Cuti; hukumnya diterapkan di skrip ekspor.
+  // - haid_di_tengah_waktu: udzur dari jawaban "belum" (sumber konfirmasi_mode_cuti); udzur
+  //   konfirmasi WAJIB membawa penanda ini.
+  // - suci_di_tengah_waktu: udzur otomatis Dzuhur / Maghrib saat suci di waktu Ashar / Isya.
+  function validKasusBatasCuti(data) {
+    let kasus = data.get("kasus_batas_cuti", null);
+    return (kasus == null
+            || (data.jenis_ibadah == "sholat_wajib" && data.status == "udzur"
+                && ((kasus == "haid_di_tengah_waktu" && data.sumber_pencatatan == "konfirmasi_mode_cuti")
+                    || (kasus == "suci_di_tengah_waktu" && data.sumber_pencatatan == "otomatis_mode_cuti"
+                        && data.nama_detail in ["dzuhur", "maghrib"]))))
+        && (!("kasus_batas_cuti" in data) || kasus != null)
+        && !(data.status == "udzur" && data.sumber_pencatatan == "konfirmasi_mode_cuti"
+             && kasus != "haid_di_tengah_waktu");
+  }
+
+  // jadwal_tidak_tersedia (A3, opsional): hanya boleh ada dengan nilai true, pada sholat wajib /
+  // dzikir yang dikerjakan dan selisih adzannya null (tidak ada jadwal sama sekali saat mencatat).
+  // Paket 3 (koreksi Paket 2): juga pada udzur Mode Cuti (sholat wajib / puasa Ramadan) yang batas
+  // waktunya memakai jam bawaan aplikasi.
+  function validJadwalTidakTersedia(data) {
+    return !("jadwal_tidak_tersedia" in data)
+        || (data.jadwal_tidak_tersedia == true
+            && ((data.jenis_ibadah in ["sholat_wajib", "dzikir"]
+                 && data.status == "dikerjakan"
+                 && data.selisih_menit_dari_adzan == null)
+                || (data.status == "udzur"
+                    && data.jenis_ibadah in ["sholat_wajib", "puasa"]
+                    && data.sumber_pencatatan in ["otomatis_mode_cuti", "konfirmasi_mode_cuti"])));
+  }
+
+  // Paket 1 (opsional; hanya dikirim bila terisi, versi lama tidak mengirimnya). Sama dengan
+  // ResearchSchema.KETERANGAN_WAKTU / ALASAN_TERTINGGAL / CARA_SHOLAT / TERKAIT_SHOLAT.
+  // - keterangan_waktu: sholat wajib dikerjakan; tepat_waktu (dicentang di dalam waktunya),
+  //   dicatat_terlambat / qadha (jawaban pengguna bila dicentang setelah waktunya habis).
+  // - alasan_tertinggal: sholat wajib "tidak" (Tertinggal) atau dikerjakan dengan keterangan qadha.
+  // - cara_sholat: sholat wajib dikerjakan; Sholat Jumat selalu berjamaah_masjid.
+  // - terkait_sholat: dzikir_bada_sholat dari tombol di kartu sholat (Jumat dicatat dzuhur).
+  function logFieldsPaket1() {
+    return ["keterangan_waktu", "alasan_tertinggal", "cara_sholat", "terkait_sholat"];
+  }
+
+  function validPaket1(data) {
+    return (!("keterangan_waktu" in data)
+            || (data.keterangan_waktu in ["tepat_waktu", "dicatat_terlambat", "qadha"]
+                && data.jenis_ibadah == "sholat_wajib" && data.status == "dikerjakan"))
+        && (!("alasan_tertinggal" in data)
+            || (data.alasan_tertinggal in ["ketiduran", "sibuk_bekerja_kuliah", "sakit", "perjalanan", "lainnya"]
+                && data.jenis_ibadah == "sholat_wajib"
+                && (data.status == "tidak"
+                    || (data.status == "dikerjakan" && data.get("keterangan_waktu", null) == "qadha"))))
+        && (!("cara_sholat" in data)
+            || (data.cara_sholat in ["sendiri", "berjamaah_rumah", "berjamaah_masjid"]
+                && data.jenis_ibadah == "sholat_wajib" && data.status == "dikerjakan"
+                && (data.nama_detail != "jumat" || data.cara_sholat == "berjamaah_masjid")))
+        && (!("terkait_sholat" in data)
+            || (data.terkait_sholat in ["subuh", "dzuhur", "ashar", "maghrib", "isya"]
+                && data.jenis_ibadah == "dzikir" && data.nama_detail == "dzikir_bada_sholat"
+                && data.status == "dikerjakan"));
   }
 
   // tilawah: jumlah = halaman tersentuh (dihitung aplikasi), jumlah_ayat = ukuran halus,
@@ -192,8 +416,48 @@ service cloud.firestore {
           ? (data.jumlah is int && data.jumlah >= 1 && data.jumlah <= 100
              && data.jilid is int && data.jilid >= 1 && data.jilid <= 10
              && data.jumlah_ayat == null && data.juz == null)
-          : (data.jumlah == null && data.jilid == null
-             && data.jumlah_ayat == null && data.juz == null);
+          : data.jenis_ibadah == "dzikir"
+            ? (data.jilid == null && data.jumlah_ayat == null && data.juz == null && validDzikir(data))
+            : (data.jumlah == null && data.jilid == null
+               && data.jumlah_ayat == null && data.juz == null);
+  }
+
+  function validTargetHitungan(data) {
+    return data.target_hitungan == null
+        || (data.target_hitungan is int && data.target_hitungan >= 1 && data.target_hitungan <= 100000);
+  }
+
+  // Dzikir. ATURAN KEJUJURAN DATA: mode "centang" = dzikir di luar aplikasi, jumlah &
+  // durasi_detik WAJIB null (tidak tahu != nol; jangan diisi target). Mode "layar" = hitungan
+  // penghitung di aplikasi + durasi. Baris hasil penyimpulan ("tidak"): tanpa jumlah/durasi.
+  function validDzikir(data) {
+    return validTargetHitungan(data)
+        && (data.nama_detail == "dzikir_lainnya"
+            ? (data.nama_detail_asli is string && data.nama_detail_asli.size() > 0)
+            : data.nama_detail_asli == null)
+        && (data.status == "dikerjakan"
+            ? (data.mode_pencatatan in ["layar", "centang"]
+               && data.waktu_dzikir in ["bada_sholat", "pagi", "petang", "sebelum_tidur", "bebas"]
+               && (data.mode_pencatatan == "centang"
+                   ? (data.jumlah == null && data.durasi_detik == null)
+                   : (data.jumlah is int && data.jumlah >= 1 && data.jumlah <= 100000
+                      && data.durasi_detik is int && data.durasi_detik >= 1 && data.durasi_detik <= 86400)))
+            : (data.jumlah == null && data.durasi_detik == null
+               && (data.mode_pencatatan == null || data.mode_pencatatan in ["layar", "centang"])
+               && (data.status == "tidak"
+                   // Keputusan 4.4: "tidak" HANYA untuk dzikir berjendela waktu. Waktu "bebas"
+                   // tidak punya jendela yang tertutup, jadi "belum" dan "tidak" tak bisa dibedakan.
+                   ? (data.nama_detail in ["dzikir_bada_sholat", "dzikir_pagi", "dzikir_petang",
+                                           "dzikir_sebelum_tidur"]
+                      && data.waktu_dzikir in ["bada_sholat", "pagi", "petang", "sebelum_tidur"])
+                   : (data.waktu_dzikir == null
+                      || data.waktu_dzikir in ["bada_sholat", "pagi", "petang", "sebelum_tidur", "bebas"]))));
+  }
+
+  // Kolom khusus dzikir wajib null untuk jenis lain.
+  function dzikirFieldsKosong(data) {
+    return data.mode_pencatatan == null && data.waktu_dzikir == null
+        && data.target_hitungan == null && data.durasi_detik == null;
   }
 
   // Zona waktu HP saat mencatat, per log (pengguna bisa bepergian): "+07:00", "-03:30".
@@ -202,9 +466,9 @@ service cloud.firestore {
         && data.offset_waktu.matches("^[+-](0[0-9]|1[0-4]):[0-5][0-9]$");
   }
 
-  // Selisih menit jam_pencatatan dari adzan, dihitung di HP dari jadwal aplikasi
-  // (tanpa lokasi/jadwal dikirim ke server). Hanya sholat_wajib & dzikir; null bila
-  // jadwal tidak berasal dari lokasi, pencatatan susulan, atau status bukan dikerjakan.
+  // Selisih menit jam_pencatatan dari adzan, dihitung di HP dari jadwal tanggal itu
+  // (tersimpan / dihitung lokal; tanpa lokasi/jadwal dikirim ke server). Hanya sholat_wajib &
+  // dzikir; null bila tidak ada jadwal sama sekali, pencatatan susulan, atau bukan dikerjakan.
   function validSelisih(data) {
     return (data.jenis_ibadah in ["sholat_wajib", "dzikir"] && data.status == "dikerjakan")
         ? (data.selisih_menit_dari_adzan == null
@@ -214,15 +478,44 @@ service cloud.firestore {
         : data.selisih_menit_dari_adzan == null;
   }
 
+  // Ibadah tidak bisa dicatat untuk hari yang belum tiba. Batasnya "besok" menurut UTC
+  // supaya tanggal lokal di zona waktu mana pun (sampai UTC+14) tetap lolos.
+  // Tanggal mustahil (mis. 2026-02-31) membuat timestamp.date gagal -> ditolak.
+  function tanggalBukanMasaDepan(tanggal) {
+    let p = tanggal.split("-");
+    return timestamp.date(int(p[0]), int(p[1]), int(p[2])) <= request.time + duration.value(1, "d");
+  }
+
+  function hariJumat(tanggal) {
+    let p = tanggal.split("-");
+    return timestamp.date(int(p[0]), int(p[1]), int(p[2])).dayOfWeek() == 5;
+  }
+
+  // Sholat Jumat hanya ada di hari Jumat.
+  function jumatDiHariJumat(data) {
+    return data.nama_detail != "jumat" || hariJumat(data.tanggal);
+  }
+
+  // Jumat dan Dzuhur saling meniadakan: di satu hari Jumat hanya boleh ada salah satu
+  // (dokumen lawannya harus sudah/ikut terhapus). Hari selain Jumat tidak perlu dibaca.
+  function tengahHariTunggal(database, data) {
+    return !(data.jenis_ibadah == "sholat_wajib" && data.nama_detail in ["jumat", "dzuhur"])
+        || !hariJumat(data.tanggal)
+        || !existsAfter(/databases/$(database)/documents/logs/$(request.auth.uid + "_" + data.tanggal
+             + "_sholat_wajib_" + (data.nama_detail == "jumat" ? "dzuhur" : "jumat")));
+  }
+
   function validLog(data, logId) {
-    return data.keys().hasOnly(logFields())
+    return data.keys().hasOnly(logFields().concat(["jadwal_tidak_tersedia", "kasus_batas_cuti", "jam_adzan"]).concat(logFieldsPaket1()))
         && data.keys().hasAll(logFields())
         && data.user_id == request.auth.uid
         && data.tanggal is string
         && data.tanggal.matches("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+        && tanggalBukanMasaDepan(data.tanggal)
         && data.jenis_ibadah in ["sholat_wajib", "sholat_sunnah", "qadha_sholat", "puasa",
                                  "dzikir", "tilawah", "iqro"]
         && validDetail(data)
+        && jumatDiHariJumat(data)
         && validLogId(data, logId)
         && (data.nama_detail_asli == null
             || (data.nama_detail_asli is string && data.nama_detail_asli.size() <= 100))
@@ -231,7 +524,40 @@ service cloud.firestore {
         && validJamDanSumber(data)
         && validJumlah(data)
         && validOffset(data)
-        && validSelisih(data);
+        && validSelisih(data)
+        && validJadwalTidakTersedia(data)
+        && validPaket1(data)
+        && validKasusBatasCuti(data)
+        && validJamAdzan(data)
+        && (data.jenis_ibadah == "dzikir" || dzikirFieldsKosong(data));
+  }
+
+  // jam_adzan (opsional): jam masuk waktu sholat wajib yang udzur karena Mode Cuti; dipakai aturan
+  // kasus batas di skrip ekspor. Tidak boleh di masa depan lebih dari sehari.
+  function validJamAdzan(data) {
+    return !("jam_adzan" in data)
+        || (data.jam_adzan is timestamp
+            && data.jam_adzan <= request.time + duration.value(1, "d")
+            && data.jenis_ibadah == "sholat_wajib"
+            && data.status == "udzur"
+            && data.sumber_pencatatan in ["otomatis_mode_cuti", "konfirmasi_mode_cuti"]);
+  }
+
+  function validPeriodeCuti(docId, data) {
+    let kunci = ["mode_cuti_mulai", "mode_cuti_selesai", "offset_waktu"];
+    let batas = request.time + duration.value(5, "m");
+    // jadwal_tidak_tersedia (opsional, hanya true): jam mulai / suci dibandingkan dengan jam bawaan.
+    return data.keys().hasOnly(kunci.concat(["jadwal_tidak_tersedia"])) && data.keys().hasAll(kunci)
+        && (!("jadwal_tidak_tersedia" in data) || data.jadwal_tidak_tersedia == true)
+        && data.mode_cuti_mulai is timestamp
+        && data.mode_cuti_mulai <= batas
+        && docId == "cuti-" + string(data.mode_cuti_mulai.toMillis())
+        && (data.mode_cuti_selesai == null
+            || (data.mode_cuti_selesai is timestamp
+                && data.mode_cuti_selesai > data.mode_cuti_mulai
+                && data.mode_cuti_selesai <= batas))
+        && data.offset_waktu is string
+        && data.offset_waktu.matches("^[+-](0[0-9]|1[0-4]):[0-5][0-9]$");
   }
 
   // Penanda tilawah = KEADAAN (posisi terakhir), bukan kejadian; tidak masuk logs.
@@ -252,33 +578,106 @@ service cloud.firestore {
         && data.halaman_per_hari >= 1 && data.halaman_per_hari <= 604;
   }
 
+  // Habit dzikir = KONFIGURASI pilihan pengguna (bukan kejadian; tidak masuk logs).
+  // Kunci bernilai null tidak ditulis. Mode "layar" tetap sah di skema (dipakai Tahap 3).
+  function validDzikirHabit(habitId, data) {
+    return habitId.matches("[A-Za-z0-9-]{1,64}")
+        && data.keys().hasAll(["slug", "mode_pencatatan", "waktu_dzikir", "dibuat_pada"])
+        && data.keys().hasOnly(["slug", "nama_detail_asli", "mode_pencatatan", "waktu_dzikir",
+                                "target_hitungan", "dibuat_pada"])
+        && data.slug in ["dzikir_bada_sholat", "dzikir_pagi", "dzikir_petang", "dzikir_sebelum_tidur",
+                         "istighfar", "sholawat", "tahlil", "asmaul_husna", "dzikir_lainnya"]
+        && data.mode_pencatatan in ["layar", "centang"]
+        && data.waktu_dzikir in ["bada_sholat", "pagi", "petang", "sebelum_tidur", "bebas"]
+        && data.dibuat_pada is int
+        && (!("target_hitungan" in data) || (data.target_hitungan is int
+            && data.target_hitungan >= 1 && data.target_hitungan <= 100000))
+        && (data.slug == "dzikir_lainnya"
+            ? ("nama_detail_asli" in data && data.nama_detail_asli is string
+               && data.nama_detail_asli.size() >= 1 && data.nama_detail_asli.size() <= 100)
+            : !("nama_detail_asli" in data));
+  }
+
+  function validJadwalPengingat(docId, data) {
+    return data.keys().hasOnly(["waktu_kirim", "jenis_ibadah", "nama_detail", "id_pengingat"])
+        && data.keys().hasAll(["waktu_kirim", "jenis_ibadah", "nama_detail", "id_pengingat"])
+        && data.waktu_kirim is timestamp
+        && data.waktu_kirim > request.time - duration.value(1, "d")
+        && data.waktu_kirim <= request.time + duration.value(8, "d")
+        && data.jenis_ibadah in ["sholat_wajib", "sholat_sunnah", "qadha_sholat", "puasa"]
+        && validDetail(data)
+        && data.id_pengingat is string
+        && data.id_pengingat.matches("^[A-Za-z0-9_-]{1,64}$")
+        && docId.matches("^" + data.id_pengingat + "_[0-9]{8}$");
+  }
+
   match /databases/{database}/documents {
     // Profil penelitian. Satu dokumen per pengguna, hanya pemiliknya.
+    // Profil penelitian (+ manufaktur). Satu dokumen per peserta, hanya pemiliknya.
+    // Dokumen tanpa profil penelitian ditolak.
     match /users/{userId} {
       allow read, delete: if isOwner(userId);
       allow create: if isOwner(userId)
-                    && validProfilPenelitian(request.resource.data)
-                    && request.resource.data.tanggal_mulai == request.time;
+                    && validDokumenUser(request.resource.data)
+                    && request.resource.data.tanggal_mulai == request.time
+                    && disetujuiSaatDibuat()
+                    && !("ditarik_pada" in request.resource.data);
       allow update: if isOwner(userId)
-                    && validProfilPenelitian(request.resource.data)
-                    && request.resource.data.tanggal_mulai == resource.data.tanggal_mulai;
+                    && validDokumenUser(request.resource.data)
+                    && request.resource.data.tanggal_mulai == resource.data.tanggal_mulai
+                    && disetujuiTetap()
+                    && ditarikSah();
+    }
+
+    // Jadwal pengingat 7 hari yang disusun HP (server tidak menghitung waktu sholat,
+    // koordinat tidak pernah dikirim). ID = {id_pengingat}_{yyyyMMdd}.
+    match /users/{userId}/jadwal_pengingat/{docId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validJadwalPengingat(docId, request.resource.data);
     }
 
     // Log ibadah penelitian. Kepemilikan lewat field user_id; query klien
     // wajib menyertakan where("user_id", "==", uid).
+    // Log hanya boleh ditulis oleh PESERTA AKTIF: users/{uid} ada, berisi disetujui_pada, dan
+    // tidak berisi ditarik_pada. Dataset di server dengan sendirinya hanya memuat orang yang
+    // menyetujui (aplikasi juga menahan unggahan sampai profilnya terkirim). Hapus tetap boleh.
+    function pesertaAktif(database) {
+      let p = /databases/$(database)/documents/users/$(request.auth.uid);
+      return exists(p)
+          && ("disetujui_pada" in get(p).data)
+          && !("ditarik_pada" in get(p).data);
+    }
+
     match /logs/{logId} {
       allow read, delete: if isSignedIn() && resource.data.user_id == request.auth.uid;
-      allow create: if isSignedIn() && validLog(request.resource.data, logId);
+      allow create: if isSignedIn() && validLog(request.resource.data, logId)
+                    && pesertaAktif(database)
+                    && tengahHariTunggal(database, request.resource.data);
       allow update: if isSignedIn()
+                    && pesertaAktif(database)
                     && resource.data.user_id == request.auth.uid
                     && validLog(request.resource.data, logId)
+                    && tengahHariTunggal(database, request.resource.data)
                     && request.resource.data.diff(resource.data).unchangedKeys()
                          .hasAll(["user_id", "tanggal", "jenis_ibadah", "nama_detail"]);
+    }
+
+    // Paket 2: periode Mode Cuti (jam mulai haid & jam suci yang diisi pengguna). Data penelitian:
+    // hanya peserta aktif yang boleh menulis. ID = "cuti-{mulai dalam epoch ms}".
+    match /users/{userId}/periode_cuti/{docId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && pesertaAktif(database)
+                            && validPeriodeCuti(docId, request.resource.data);
     }
 
     match /users/{userId}/penanda/{jenis} {
       allow read, delete: if isOwner(userId);
       allow create, update: if isOwner(userId) && validPenanda(jenis, request.resource.data);
+    }
+
+    match /users/{userId}/dzikir_habits/{habitId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validDzikirHabit(habitId, request.resource.data);
     }
 
     match /users/{userId}/target/{docId} {
@@ -325,16 +724,32 @@ service cloud.firestore {
       allow delete: if isOwner(userId);
     }
 
-    // User profile meta. Client can only manage basic profile fields.
+    // meta/profile: profil aplikasi (field dasar saja). meta/notifikasi: token FCM.
     match /users/{userId}/meta/{docId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId)
-                    && docId == "profile"
-                    && validProfileWrite(request.resource.data);
+                    && ((docId == "profile"
+                         && profileKeysDikenal()
+                         && validProfileWrite(request.resource.data))
+                        || (docId == "notifikasi" && validTokenFcm(request.resource.data)));
       allow update: if isOwner(userId)
-                    && docId == "profile"
-                    && validProfileWrite(request.resource.data);
+                    && ((docId == "profile"
+                         && profileUbahanDikenal()
+                         && validProfileWrite(request.resource.data)
+                         && genderTidakBerubah())
+                        || (docId == "notifikasi" && validTokenFcm(request.resource.data)));
       allow delete: if isOwner(userId);
+    }
+
+    // Permintaan penghapusan akun anonim yang ditolak dihapus langsung oleh Firebase (login
+    // terakhir terlalu lama). Data pengguna sudah terhapus; peneliti menghapus akun auth-nya.
+    // Hanya pemiliknya yang bisa mengajukan, sekali, tanpa bisa membaca atau mengubahnya.
+    match /permintaan_hapus/{userId} {
+      allow create: if isOwner(userId)
+                    && request.resource.data.keys().hasOnly(["diminta_pada"])
+                    && request.resource.data.keys().hasAll(["diminta_pada"])
+                    && request.resource.data.diminta_pada == request.time;
+      allow read, update, delete: if false;
     }
 
     // Deny all other paths by default.

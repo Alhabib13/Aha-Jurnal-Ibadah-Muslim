@@ -16,6 +16,18 @@ interface ResearchLogDao {
     @Query("SELECT * FROM research_logs WHERE slotKey = :slotKey")
     suspend fun getBySlotKey(slotKey: String): ResearchLogEntity?
 
+    /** Semua baris satu tanggal (semua jenis); kartu puasa & sunnah Beranda. */
+    @Query("SELECT * FROM research_logs WHERE tanggal = :tanggal")
+    fun observeHari(tanggal: String): kotlinx.coroutines.flow.Flow<List<ResearchLogEntity>>
+
+    /** Semua baris (dikerjakan / tidak / udzur) satu jenis pada satu tanggal; kartu sholat Beranda. */
+    @Query("SELECT * FROM research_logs WHERE tanggal = :tanggal AND jenisIbadah = :jenis")
+    fun observeSemuaStatus(tanggal: String, jenis: String): kotlinx.coroutines.flow.Flow<List<ResearchLogEntity>>
+
+    /** Baris berstatus [status] dengan tanggal di antara [sejak]..[sampai] (yyyy-MM-dd, inklusif). */
+    @Query("SELECT * FROM research_logs WHERE status = :status AND tanggal >= :sejak AND tanggal <= :sampai")
+    suspend fun getByStatusBetween(status: String, sejak: String, sampai: String): List<ResearchLogEntity>
+
     @Query("DELETE FROM research_logs WHERE slotKey = :slotKey")
     suspend fun deleteBySlotKey(slotKey: String)
 
@@ -36,8 +48,16 @@ interface ResearchLogDao {
     )
     suspend fun markSynced(slotKey: String, updatedAt: Long, uid: String)
 
+    /** Setelah data penelitian di server dihapus: semua baris dianggap belum terkirim. */
+    @Query("UPDATE research_logs SET isSynced = 0")
+    suspend fun markAllUnsynced()
+
     @Query("DELETE FROM research_logs WHERE ownerUid IS NOT NULL AND ownerUid != :uid")
     suspend fun deleteNotOwnedBy(uid: String)
+
+    /** Baris tamu tanpa pemilik diadopsi akun anonim yang baru dibuat di HP ini. */
+    @Query("UPDATE research_logs SET ownerUid = :uid WHERE ownerUid IS NULL")
+    suspend fun klaimTanpaPemilik(uid: String)
 
     @Query("DELETE FROM research_logs")
     suspend fun deleteAll()
@@ -52,11 +72,36 @@ interface ResearchLogDao {
     @Query("SELECT COUNT(*) FROM research_logs")
     suspend fun count(): Int
 
+    /** Baris dengan awalan slotKey tertentu (tanpa wildcard LIKE, karena '_' di slotKey). */
+    @Query("SELECT * FROM research_logs WHERE substr(slotKey, 1, length(:prefix)) = :prefix")
+    suspend fun getBySlotKeyPrefix(prefix: String): List<ResearchLogEntity>
+
+    /** Sesi terbaru dengan awalan ini yang dicatat sejak [sinceMs] (jendela anti-dobel-ketuk). */
+    @Query(
+        "SELECT * FROM research_logs WHERE substr(slotKey, 1, length(:prefix)) = :prefix " +
+            "AND jamPencatatan >= :sinceMs ORDER BY jamPencatatan DESC LIMIT 1"
+    )
+    suspend fun findRecentByPrefix(prefix: String, sinceMs: Long): ResearchLogEntity?
+
     /** Berubah setiap kali isi tabel berubah; pemicu hitung ulang statistik. */
     @Query("SELECT COUNT(*) || '-' || COALESCE(MAX(updatedAt), 0) FROM research_logs")
     fun observeChangeTick(): Flow<String>
 
     // ---------- UI dzikir / tilawah / iqro ----------
+
+    /** Statistik bulanan: baris sholat wajib (dikerjakan & tidak) dalam rentang tanggal. */
+    @Query(
+        "SELECT * FROM research_logs WHERE jenisIbadah = 'sholat_wajib' " +
+            "AND tanggal BETWEEN :startDateKey AND :endDateKey ORDER BY tanggal ASC"
+    )
+    suspend fun getSholatWajibBetween(startDateKey: String, endDateKey: String): List<com.islami.Aha.data.model.ResearchLogEntity>
+
+    /** Statistik: semua baris "dikerjakan" dalam rentang tanggal (semua jenis). */
+    @Query(
+        "SELECT * FROM research_logs WHERE status = 'dikerjakan' " +
+            "AND tanggal BETWEEN :startDateKey AND :endDateKey ORDER BY tanggal ASC, jamPencatatan ASC"
+    )
+    suspend fun getDikerjakanBetween(startDateKey: String, endDateKey: String): List<com.islami.Aha.data.model.ResearchLogEntity>
 
     @Query(
         "SELECT * FROM research_logs WHERE tanggal = :tanggal AND jenisIbadah = :jenis " +
@@ -70,20 +115,26 @@ interface ResearchLogDao {
     )
     fun observeLatestIqro(): Flow<ResearchLogEntity?>
 
+    /**
+     * Awalan sesi dzikir per habit ({tanggal}_dzikir_{slug}_{idHabit}) yang punya minimal satu
+     * sesi dikerjakan pada [tanggal]. slotKey dzikir selalu diakhiri "_{sesiMs 13 digit}"
+     * (14 karakter), jadi awalan habit = slotKey tanpa 14 karakter terakhir.
+     */
     @Query(
-        "SELECT COUNT(*) FROM research_logs WHERE tanggal = :tanggal AND jenisIbadah = 'dzikir' " +
-            "AND status = 'dikerjakan'"
+        "SELECT DISTINCT substr(slotKey, 1, length(slotKey) - 14) FROM research_logs " +
+            "WHERE tanggal = :tanggal AND jenisIbadah = 'dzikir' AND status = 'dikerjakan'"
     )
-    suspend fun countDzikirDikerjakan(tanggal: String): Int
+    suspend fun getDzikirHabitPrefixesDikerjakan(tanggal: String): List<String>
 
     // ---------- Statistik (heatmap/streak/total) ----------
     // HANYA jenis yang tidak ada di habit_completion_records. Sholat & puasa ditulis ke
     // kedua tabel, jadi memasukkannya di sini akan menghitung ganda.
-    // Satuan: dzikir per slot (maks 2/hari), tilawah 1/hari (berapa pun sesinya), iqro 1/hari.
+    // Satuan: dzikir 1 per HABIT per hari (berapa pun sesinya), tilawah 1/hari, iqro 1/hari.
 
     @Query(
         "SELECT tanggal AS dateKey, " +
-            "SUM(CASE WHEN jenisIbadah = 'dzikir' THEN 1 ELSE 0 END) " +
+            "COUNT(DISTINCT CASE WHEN jenisIbadah = 'dzikir' " +
+            "THEN substr(slotKey, 1, length(slotKey) - 14) END) " +
             "+ MAX(CASE WHEN jenisIbadah = 'tilawah' THEN 1 ELSE 0 END) " +
             "+ MAX(CASE WHEN jenisIbadah = 'iqro' THEN 1 ELSE 0 END) AS count " +
             "FROM research_logs WHERE status = 'dikerjakan' " +
@@ -103,7 +154,8 @@ interface ResearchLogDao {
 
     @Query(
         "SELECT COALESCE(SUM(c), 0) FROM (SELECT " +
-            "SUM(CASE WHEN jenisIbadah = 'dzikir' THEN 1 ELSE 0 END) " +
+            "COUNT(DISTINCT CASE WHEN jenisIbadah = 'dzikir' " +
+            "THEN substr(slotKey, 1, length(slotKey) - 14) END) " +
             "+ MAX(CASE WHEN jenisIbadah = 'tilawah' THEN 1 ELSE 0 END) " +
             "+ MAX(CASE WHEN jenisIbadah = 'iqro' THEN 1 ELSE 0 END) AS c " +
             "FROM research_logs WHERE status = 'dikerjakan' " +

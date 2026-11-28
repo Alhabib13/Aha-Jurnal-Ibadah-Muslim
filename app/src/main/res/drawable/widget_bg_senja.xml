@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Latar widget fase senja: gradasi hijau aplikasi yang diwarnai langit (lihat util/FaseLangit). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#0B5E52"
+        android:centerColor="#6B3E8C"
+        android:endColor="#D8706B"
+        android:type="linear" />
+    <corners android:radius="24dp" />
+</shape>

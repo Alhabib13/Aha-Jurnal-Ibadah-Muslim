@@ -43,10 +43,12 @@ class AhaApplication : Application() {
         fun habitDao(): HabitDao
         fun completionSyncRepository(): CompletionSyncRepository
         fun researchLogRepository(): com.islami.Aha.data.research.ResearchLogRepository
+        fun sinkronJadwalPengingat(): com.islami.Aha.data.notifikasi.SinkronJadwalPengingat
     }
 
     override fun onCreate() {
         super.onCreate()
+        com.islami.Aha.util.NotifikasiSesi.pasang(this)
         val appCheckMode = resolveAppCheckMode()
         Log.i(
             TAG,
@@ -64,6 +66,7 @@ class AhaApplication : Application() {
         UserPreferencesManager.init(prefs)
         NotificationScheduler.createNotificationChannel(this)
         restoreAlarms()
+        runCatching { com.islami.Aha.worker.PerpanjangJadwalPengingatWorker.jadwalkan(this) }
     }
 
     private fun resolveAppCheckMode(): AppCheckMode {
