@@ -181,7 +181,7 @@ class PrivacyDataViewModel @Inject constructor(
         sharedPreferences.edit().remove("hasSeeded").apply()
         UserPreferencesManager.clearAll()
         // Mundur dari penelitian: tercatat "tidak ikut" supaya layar persetujuan tidak muncul lagi.
-        researchLogRepository.setResearchConsent(false, null)
+        researchLogRepository.setResearchConsent(false)
     }
     val uiState: StateFlow<PrivacyDataUiState> = _uiState.asStateFlow()
 

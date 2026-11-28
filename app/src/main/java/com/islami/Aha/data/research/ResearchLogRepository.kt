@@ -80,7 +80,17 @@ class ResearchLogRepository @Inject constructor(
         private const val KEY_RESTORED_PREFIX = "research_logs_restored_"
         /** Sumber yang sah untuk "Tertinggal" (sama dengan validJamDanSumber di firestore.rules). */
         val SUMBER_TERTINGGAL = setOf(ResearchSchema.Sumber.DARI_NOTIFIKASI, ResearchSchema.Sumber.BUKA_APLIKASI)
+        /** Kode responden (dihapus sejak 1.3.0; kunci tetap dipakai untuk membersihkan sisa lama). */
         const val KEY_KODE_RESPONDEN = "research_kode_responden"
+        private const val KEY_KODE_DIBERSIHKAN_PREFIX = "research_kode_dibersihkan_"
+        private const val KEY_RENTANG_DIBERSIHKAN_PREFIX = "research_rentang_dibersihkan_"
+
+        /** Field lama users/{uid} yang dihapus 1.3.0: kode_responden; rentang_umur hanya bila umur sudah terisi. */
+        fun fieldLamaUntukDihapus(kunciServer: Set<String>, hapusKode: Boolean, hapusRentang: Boolean): List<String> =
+            buildList {
+                if (hapusKode && ResearchSchema.Profil.KODE_RESPONDEN in kunciServer) add(ResearchSchema.Profil.KODE_RESPONDEN)
+                if (hapusRentang && ResearchSchema.Profil.RENTANG_UMUR in kunciServer) add(ResearchSchema.Profil.RENTANG_UMUR)
+            }
         /** Isi profil penelitian terakhir yang berhasil dikirim, per akun. */
         private const val KEY_PROFIL_TERKIRIM_PREFIX = "research_profil_terkirim_"
         /**
@@ -769,20 +779,33 @@ class ResearchLogRepository @Inject constructor(
     fun penarikanTertunda(): String? = sharedPreferences.getString(KEY_PENARIKAN_TERTUNDA, null)
 
     /**
-     * Keputusan di layar persetujuan beserta kode responden opsional. Kode hanya disimpan bila
-     * setuju dan formatnya sah; tidak setuju / kosong = kode dihapus.
+     * 1.3.0: kode responden dan rentang usia tidak lagi diminta. Dijalankan saat aplikasi dibuka:
+     * kode responden lama dihapus dari HP dan dari users/{uid} milik sendiri; rentang_umur dihapus
+     * dari users/{uid} hanya bila umur sudah terisi (mis. lewat pop-up Lengkapi data). Selesai per UID
+     * ditandai di HP; gagal / offline = dicoba lagi saat dibuka berikutnya.
      */
-    fun setResearchConsent(setuju: Boolean, kodeResponden: String?) {
-        val kode = if (setuju) ResearchSchema.Profil.normalisasiKodeResponden(kodeResponden) else null
-        sharedPreferences.edit().apply {
-            if (kode != null) putString(KEY_KODE_RESPONDEN, kode) else remove(KEY_KODE_RESPONDEN)
-        }.apply()
-        setResearchConsent(setuju)
+    suspend fun bersihkanFieldLama() {
+        sharedPreferences.edit().remove(KEY_KODE_RESPONDEN).apply()
+        val uid = currentUid() ?: return
+        val kunciKode = KEY_KODE_DIBERSIHKAN_PREFIX + uid
+        val kunciRentang = KEY_RENTANG_DIBERSIHKAN_PREFIX + uid
+        val perluKode = !sharedPreferences.getBoolean(kunciKode, false)
+        val perluRentang = UserPreferencesManager.umur.value != null && !sharedPreferences.getBoolean(kunciRentang, false)
+        if (!perluKode && !perluRentang) return
+        val db = firestore ?: return
+        runCatching {
+            val ref = db.collection(ResearchSchema.COLLECTION_USERS).document(uid)
+            val snap = withTimeout(WRITE_TIMEOUT_MS) { ref.get(Source.SERVER).await() }
+            val hapus = fieldLamaUntukDihapus(snap.data?.keys.orEmpty(), perluKode, perluRentang)
+            if (hapus.isNotEmpty()) {
+                withTimeout(WRITE_TIMEOUT_MS) { ref.update(hapus.associateWith { FieldValue.delete() }).await() }
+            }
+            sharedPreferences.edit().apply {
+                if (perluKode) putBoolean(kunciKode, true)
+                if (perluRentang) putBoolean(kunciRentang, true)
+            }.apply()
+        }.onFailure { error -> if (!error.isRetryable()) com.islami.Aha.util.logCrashlyticsSafe(error) }
     }
-
-    /** Dinormalisasi lagi saat dibaca: kode yang tersimpan sebelum normalisasi huruf besar ikut dikirim ulang dalam bentuk baku. */
-    fun kodeResponden(): String? =
-        ResearchSchema.Profil.normalisasiKodeResponden(sharedPreferences.getString(KEY_KODE_RESPONDEN, null))
 
     /**
      * "Hapus data penelitianku": hapus semua dokumen `logs` dan profil `users/{uid}` milik akun ini di server
@@ -792,7 +815,8 @@ class ResearchLogRepository @Inject constructor(
      */
     suspend fun deleteMyResearchData(): CloudSyncStatus {
         // Kode responden ikut dihapus dari HP.
-        setResearchConsent(false, null)
+        setResearchConsent(false)
+        sharedPreferences.edit().remove(KEY_KODE_RESPONDEN).apply()
         val uid = currentUid() ?: run {
             researchLogDao.markAllUnsynced()
             return CloudSyncStatus.success()
@@ -1144,13 +1168,9 @@ class ResearchLogRepository @Inject constructor(
         val d = domisili.baca()
         return buildMap {
             put(ResearchSchema.Profil.JENIS_KELAMIN, jenisKelamin)
-            // Paket 3: umur angka menggantikan rentang_umur. Rentang hanya dikirim untuk pengguna lama
-            // yang belum mengisi umur (data lama tetap dibaca).
+            // 1.3.0: rentang_umur tidak lagi dikirim (umur angka menggantikannya). Rentang lama di server
+            // dihapus setelah umur terisi (syncProfilPenelitian / bersihkanFieldLama).
             if (umur != null) put(ResearchSchema.Profil.UMUR, umur.toLong())
-            else put(
-                ResearchSchema.Profil.RENTANG_UMUR,
-                UserPreferencesManager.ageRange.value?.code?.takeIf { it in ResearchSchema.Profil.RENTANG_UMUR_VALUES }
-            )
             put(ResearchSchema.Profil.STATUS_AKTIVITAS, UserPreferencesManager.statusAktivitas.value?.code)
             put(ResearchSchema.Profil.PILIHAN_AWAL, ResearchSchema.Profil.normalisasiPilihanAwal(UserPreferencesManager.pilihanAwal.value))
             // Domisili hanya bila ada (null tidak dikirim supaya isian di server tidak terhapus).
@@ -1285,9 +1305,8 @@ class ResearchLogRepository @Inject constructor(
         // Merek HP untuk mengukur keandalan notifikasi per merek; ikut sidik supaya profil yang
         // sudah terkirim sebelum field ini ada dikirim ulang sekali.
         val manufaktur = manufakturPerangkat()
-        val kode = kodeResponden()
         val dibatalkan = jumlahDibatalkan()
-        if (sharedPreferences.getString(kunci, null) == sidikProfil(awal, manufaktur, kode, dibatalkan)) return true
+        if (sharedPreferences.getString(kunci, null) == sidikProfil(awal, manufaktur, dibatalkan)) return true
         val db = firestore ?: return false
         val ref = db.collection(ResearchSchema.COLLECTION_USERS).document(uid)
         val sidik = withTimeout(WRITE_TIMEOUT_MS) {
@@ -1301,11 +1320,11 @@ class ResearchLogRepository @Inject constructor(
                 if (manufaktur != null) put(ResearchSchema.Profil.MANUFAKTUR, manufaktur)
                 // A2: penghitung pembatalan centang sholat wajib (indikator kualitas data, bukan fitur).
                 put(ResearchSchema.Profil.JUMLAH_DIBATALKAN, dibatalkan.toLong())
-                // Kode responden opsional: kosong di HP = dihapus dari server bila pernah ada.
-                when {
-                    kode != null -> put(ResearchSchema.Profil.KODE_RESPONDEN, kode)
-                    snap.contains(ResearchSchema.Profil.KODE_RESPONDEN) -> put(ResearchSchema.Profil.KODE_RESPONDEN, FieldValue.delete())
-                }
+                // 1.3.0: kode responden tidak lagi dikirim; rentang_umur lama dihapus begitu umur terisi.
+                fieldLamaUntukDihapus(
+                    snap.data?.keys.orEmpty(), hapusKode = true,
+                    hapusRentang = isi.containsKey(ResearchSchema.Profil.UMUR)
+                ).forEach { put(it, FieldValue.delete()) }
                 // tanggal_mulai & disetujui_pada hanya diisi sekali (waktu server). Profil lama yang
                 // dibuat sebelum disetujui_pada ada mendapatkannya di pengiriman berikutnya.
                 if (!snap.contains(ResearchSchema.Profil.TANGGAL_MULAI)) put(ResearchSchema.Profil.TANGGAL_MULAI, FieldValue.serverTimestamp())
@@ -1316,7 +1335,7 @@ class ResearchLogRepository @Inject constructor(
                 put(ResearchSchema.Profil.DITARIK_PADA, FieldValue.delete())
             }
             ref.set(tulis, SetOptions.merge()).await()
-            sidikProfil(isi, manufaktur, kode, dibatalkan)
+            sidikProfil(isi, manufaktur, dibatalkan)
         } ?: return false
         sharedPreferences.edit().putString(kunci, sidik).apply()
         return true
@@ -1345,8 +1364,9 @@ class ResearchLogRepository @Inject constructor(
         if (penarikanTertunda() == uid) sharedPreferences.edit().remove(KEY_PENARIKAN_TERTUNDA).apply()
     }
 
-    private fun sidikProfil(isi: Map<String, Any?>, manufaktur: String?, kode: String?, dibatalkan: Int): String =
-        (isi.values + manufaktur + kode + dibatalkan).joinToString("|")
+    /** "v2": format 1.3.0 (tanpa kode responden); profil yang sudah terkirim dikirim ulang sekali. */
+    private fun sidikProfil(isi: Map<String, Any?>, manufaktur: String?, dibatalkan: Int): String =
+        (listOf<Any?>("v2") + isi.values + manufaktur + dibatalkan).joinToString("|")
 
     /** Build.MANUFACTURER apa adanya (dipangkas, maks 64 huruf), null bila kosong. */
     private fun manufakturPerangkat(): String? =

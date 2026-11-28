@@ -505,6 +505,32 @@ describe("users/{uid}: kode responden & persetujuan penelitian", () => {
     await seed(`users/${ALICE}`, profil({ tanggal_mulai: LAMA, disetujui_pada: LAMA }));
     await assertFails(setDoc(ref(BOB), { kode_responden: "R-0001" }, { merge: true }));
   });
+
+  // 1.3.0 bersihkanFieldLama: updateDoc menghapus field lama milik sendiri.
+  test("1.3.0: pemilik menghapus kode_responden dan rentang_umur (updateDoc)", async () => {
+    const { deleteField } = await import("firebase/firestore");
+    await seed(`users/${ALICE}`, profil({ tanggal_mulai: LAMA, disetujui_pada: LAMA, kode_responden: "R-0001", umur: 30 }));
+    await assertSucceeds(updateDoc(ref(), { kode_responden: deleteField() }));
+    await assertSucceeds(updateDoc(ref(), { rentang_umur: deleteField() }));
+  });
+
+  test("1.3.0: penghapusan field lama juga sah bila sudah berhenti ikut (ditarik_pada)", async () => {
+    const { deleteField } = await import("firebase/firestore");
+    await seed(`users/${ALICE}`, profil({ tanggal_mulai: LAMA, disetujui_pada: LAMA, ditarik_pada: LAMA, kode_responden: "R-0001" }));
+    await assertSucceeds(updateDoc(ref(), { kode_responden: deleteField(), rentang_umur: deleteField() }));
+  });
+
+  test("1.3.0: profil tanpa rentang_umur dan tanpa umur tetap sah (pengguna lama sebelum isi umur)", async () => {
+    const p = profil();
+    delete p.rentang_umur;
+    await assertSucceeds(setDoc(ref(), p));
+  });
+
+  test("1.3.0: orang lain tidak bisa menghapus field lama milik pengguna lain", async () => {
+    const { deleteField } = await import("firebase/firestore");
+    await seed(`users/${ALICE}`, profil({ tanggal_mulai: LAMA, disetujui_pada: LAMA, kode_responden: "R-0001" }));
+    await assertFails(updateDoc(ref(BOB), { kode_responden: deleteField(), rentang_umur: deleteField() }));
+  });
 });
 
 describe("users/{uid}: ditarik_pada (berhenti ikut penelitian)", () => {

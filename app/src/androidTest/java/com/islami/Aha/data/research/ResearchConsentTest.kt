@@ -79,7 +79,7 @@ class ResearchConsentTest {
         assertNull(repo.researchConsent())
         assertFalse(repo.hasDecidedConsent())
         // Setelah menjawab di layar itu keputusannya tersimpan, kunci lama hilang, layar tidak muncul lagi.
-        repo.setResearchConsent(true, null)
+        repo.setResearchConsent(true)
         assertEquals(true, repo.researchConsent())
         assertTrue(repo.hasDecidedConsent())
         assertFalse(prefsTes.contains(ResearchLogRepository.KEY_RESEARCH_NOTICE_ACK))
@@ -88,7 +88,7 @@ class ResearchConsentTest {
     @Test
     fun mengertiLama_laluMenolak_tetapTidakDitanyaLagi() {
         prefsTes.edit().putBoolean(ResearchLogRepository.KEY_RESEARCH_NOTICE_ACK, true).commit()
-        repo.setResearchConsent(false, null)
+        repo.setResearchConsent(false)
         assertEquals(false, repo.researchConsent())
         assertTrue(repo.hasDecidedConsent())
         assertFalse(prefsTes.contains(ResearchLogRepository.KEY_RESEARCH_NOTICE_ACK))

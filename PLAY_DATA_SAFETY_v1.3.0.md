@@ -70,8 +70,8 @@ Info keuangan, pesan, kontak, kalender, audio, file/dokumen, histori web, aplika
 orientasi seksual, alamat (jalan/rumah), nomor telepon.
 
 ## Perlu diputuskan pemilik aplikasi
-1. **Data lama:** kode 1.3.0 masih mengirim `kode_responden` yang dulu tersimpan di HP dan `rentang_umur` bagi
-   peserta lama yang belum mengisi umur; `meta/profile` juga masih menyimpan `rentangUsia`. Bila ingin dihapus dari
-   deklarasi, kodenya harus berhenti mengirim dan menghapus field itu (belum dilakukan).
+1. **Data lama (diputuskan 28 Nov 2026):** 1.3.0 tidak lagi mengirim `kode_responden` dan `rentang_umur`.
+   `kode_responden` dihapus dari `users/{uid}` saat aplikasi dibuka; `rentang_umur` dihapus setelah umur diisi.
+   Tersisa: `rentangUsia` di `meta/profile` (pengguna lama) tetap ada karena menjadi kunci jenis kelamin di aturan.
 2. **Target usia:** onboarding tidak lagi menanyakan usia; penelitian hanya ≥ 18. Pastikan target audiens di Play
    Console konsisten (bukan untuk anak).

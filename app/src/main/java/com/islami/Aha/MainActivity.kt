@@ -42,6 +42,8 @@ class MainActivity : ComponentActivity() {
                     researchLogRepository.scheduleUpload()
                 }
             }
+            // 1.3.0: hapus kode responden / rentang usia lama milik sendiri (lihat bersihkanFieldLama).
+            runCatching { researchLogRepository.bersihkanFieldLama() }
             // meta/profile awal akun anonim: setelah onboarding selesai (menunggu bila belum).
             runCatching {
                 com.islami.Aha.util.UserPreferencesManager.hasSeenOnboarding.first { it }
