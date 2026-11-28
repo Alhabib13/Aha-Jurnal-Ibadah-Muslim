@@ -7,11 +7,23 @@ Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut ke 
 pembaruan sebelumnya dalam satu garis: `pembaruan/paket-1` → … → `domisili-penelitian` → `kunci-waktu-ibadah` →
 `siap-pengumpulan` → `uji-rilis` → `rilis/1.3.0`.
 
+## Keputusan rilis 1.3.0 (28 Nov 2026): yang dilewati
+
+Rilis 1.3.0 dipercepat karena waktu. Yang **dilewati** (risikonya diterima pemilik proyek):
+
+| Dilewati | Pengganti / risiko |
+|---|---|
+| Akun uji dummy uji1–uji3 (A.3) | Uji memakai akun Google pemilik proyek (sudah di `AKUN_DIKECUALIKAN`). |
+| Internal testing / pilot (langkah 6) | Langsung produksi bertahap; pemantauan harian 29 Nov–6 Des (di bawah). |
+| R4 offline (centang + Mode Cuti tanpa jaringan) | Hanya dicakup tes instrumentasi; dobel/hilang dipantau lewat ekspor harian. |
+| R2.2 tautkan akun anonim ke email baru / akun yang sudah ada | Belum diuji di HP; pantau Crashlytics untuk layar Tautkan akun. |
+| Notifikasi setelah reboot dan saat Doze (bagian R3) | Hanya notifikasi biasa yang diuji; pantau keluhan pengingat telat/tidak muncul. |
+
 ## 0. Sebelum mulai
 
 - [ ] Keputusan yang masih terbuka sudah diambil, terutama persetujuan dosen atas variabel penelitian
       dan isi persetujuan penelitian.
-- [ ] Kebijakan privasi diperbarui dari draf `PRIVACY_POLICY_DRAFT_1.3.0.html` (setelah disetujui) ke kedua
+- [x] (28 Nov 2026, hosting terdeploy) Kebijakan privasi diperbarui dari draf `PRIVACY_POLICY_DRAFT_1.3.0.html` ke kedua
       salinannya: `docs/privacy-policy.html` dan `app/src/main/assets/privacy-policy.html`.
 - [ ] Teks persetujuan penelitian di aplikasi sudah sama dengan kebijakan privasi (lihat laporan C.2).
 - [ ] `keystore.properties` dan file keystore rilis ada di komputer. Keduanya tidak di-commit.
@@ -63,7 +75,7 @@ Aturan yang menerima klien lama (v1.2.0) dan baru (1.3.0) sudah terpasang di pro
 - [ ] Opsional: pasang dari AAB lewat `bundletool` di HP uji dan buka sekali.
       Pastikan build rilis tidak crash: R8/minify aktif.
 
-## 6. Internal testing (pilot)
+## 6. Internal testing (pilot) — DILEWATI untuk 1.3.0
 
 - [ ] Play Console › Testing › Internal testing › Buat rilis baru › unggah AAB.
 - [ ] Catatan rilis singkat dalam bahasa Indonesia.
@@ -79,6 +91,23 @@ Aturan yang menerima klien lama (v1.2.0) dan baru (1.3.0) sudah terpasang di pro
 - [ ] Play Console › Production › Buat rilis › pilih AAB yang sama dari Internal testing (promosikan).
 - [ ] Mulai dengan peluncuran bertahap, misalnya 20%, lalu naikkan bila Crashlytics bersih.
 - [ ] Setelah 100%: perbarui catatan di README dan tutup branch pembaruan yang sudah di-merge.
+
+## 8. Minggu pemanasan: pemantauan harian 29 Nov–6 Des 2026
+
+Setiap hari (sekitar 10 menit), catat hasilnya di log pribadi:
+
+- [ ] **Crashlytics** (versi 1.3.0): crash baru? Perhatikan layar Ikut penelitian, Tautkan akun, kartu sholat, widget.
+- [ ] **Play Console › Android vitals**: ANR dan crash rate tidak naik dibanding 1.2.0.
+- [ ] **Ekspor**: `python tools/ekspor_dataset.py --sertakan-debug` lalu cek `ringkasan.txt`:
+  - jumlah responden baru (`jenis_build = rilis`, `disetujui_pada` terisi) dan yang menarik diri;
+  - log tanpa profil, log dobel per (user, tanggal, ibadah), `cara_sholat`/`keterangan_waktu` kosong;
+  - `sumber_pencatatan = dari_notifikasi` ada (pengingat jalan);
+  - akun di `AKUN_DIKECUALIKAN` dan profil debug tidak ikut dataset.
+- [ ] **Firestore › Usage**: tidak ada lonjakan baca/tulis atau penolakan aturan (permission-denied) yang tidak wajar.
+- [ ] **Ulasan Play dan pesan pengguna**: keluhan pengingat telat, jadwal salah, atau data hilang.
+- [ ] Bila ada bug: perbaiki di branch baru dari `main`, naikkan `versionCode`, ulangi langkah 1, 5, 7.
+- [ ] **6 Des**: putuskan apakah pengumpulan data utama mulai 7 Des (Senin minggu ke-1) dan catat tanggalnya untuk
+      `--mulai` di skrip ekspor.
 
 ## Jangan lupa
 
