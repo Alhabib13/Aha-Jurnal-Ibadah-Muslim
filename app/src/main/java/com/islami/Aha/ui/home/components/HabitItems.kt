@@ -137,6 +137,15 @@ fun HomeHabitItem(
     val emas = Color(0xFFF2C66D)
     val shape = RoundedCornerShape(16.dp)
     val context = LocalContext.current
+    // 1.3.1: kartu Tertinggal bisa langsung dicentang setelah dikonfirmasi (dulu chip harus dibatalkan dulu).
+    var konfirmasiSudah by remember { mutableStateOf(false) }
+    if (konfirmasiSudah) {
+        KonfirmasiUbahSudah(
+            nama = habit.name.removePrefix("Sholat ").ifBlank { habit.name },
+            onYa = { konfirmasiSudah = false; onCheckedChange(true) },
+            onBatal = { konfirmasiSudah = false }
+        )
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -152,7 +161,7 @@ fun HomeHabitItem(
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
                     terkunci -> peringatkanBelumMasuk(context, habit, terbukaPukul)
-                    tertinggal -> peringatkanTertinggal(context)
+                    tertinggal -> konfirmasiSudah = true
                     else -> onCheckedChange(!habit.isCompleted)
                 }
             }
@@ -314,6 +323,18 @@ internal fun AksiTertinggal(
  */
 internal const val PESAN_MASIH_TERTINGGAL =
     "Masih ditandai Tertinggal. Ketuk tombol Tertinggal untuk membatalkannya dulu."
+
+/** 1.3.1: "Ubah jadi sudah?" saat lingkaran kartu yang ditandai Tertinggal diketuk. */
+@Composable
+internal fun KonfirmasiUbahSudah(nama: String, onYa: () -> Unit, onBatal: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onBatal,
+        title = { Text("Ubah jadi sudah?") },
+        text = { Text("$nama sedang ditandai tertinggal. Ubah jadi sudah dikerjakan?") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onYa) { Text("Ya, sudah") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onBatal) { Text("Batal") } }
+    )
+}
 
 internal fun peringatkanTertinggal(context: android.content.Context) {
     android.widget.Toast.makeText(context, PESAN_MASIH_TERTINGGAL, android.widget.Toast.LENGTH_SHORT).show()

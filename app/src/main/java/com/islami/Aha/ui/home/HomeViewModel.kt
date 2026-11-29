@@ -111,6 +111,21 @@ class HomeViewModel @Inject constructor(
                 PertanyaanSholat.Alasan(habit, tanggal)
             } else null
 
+        /**
+         * 1.3.1: peserta yang setuju tetapi masih anonim. Banner "Tautkan akun" sudah selalu tampil,
+         * tetapi mudah terlewat; pop-up "Tautkan akun dulu" muncul sendiri paling banyak
+         * [AJAKAN_TAUTKAN_MAKS] kali, berjarak [AJAKAN_TAUTKAN_JEDA_HARI] hari, dan tidak bersamaan
+         * dengan pop-up "Lengkapi data" (yang juga punya tombol tautkan).
+         */
+        fun perluAjakanTautkan(perlu: Boolean, popUpLain: Boolean, jumlah: Int, terakhirMs: Long, nowMs: Long): Boolean =
+            perlu && !popUpLain && jumlah < AJAKAN_TAUTKAN_MAKS &&
+                nowMs - terakhirMs >= AJAKAN_TAUTKAN_JEDA_HARI * 24 * 60 * 60_000L
+
+        const val AJAKAN_TAUTKAN_MAKS = 2
+        const val AJAKAN_TAUTKAN_JEDA_HARI = 3L
+        private const val KEY_AJAKAN_TAUTKAN_JUMLAH = "ajakan_tautkan_jumlah"
+        private const val KEY_AJAKAN_TAUTKAN_TERAKHIR = "ajakan_tautkan_terakhir_ms"
+
         /** Q2: pop-up "Lengkapi data penelitian": paling banyak [POPUP_DATA_MAKS] kali, jeda [POPUP_DATA_JEDA_HARI] hari. */
         const val POPUP_DATA_MAKS = 3
         const val POPUP_DATA_JEDA_HARI = 3L
@@ -1323,6 +1338,22 @@ class HomeViewModel @Inject constructor(
                     hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),
                 ajakanSheet = it.ajakanSheet?.takeIf { s -> s == ajakan }
             )
+        }
+        val nowMs = System.currentTimeMillis()
+        if (!_uiState.value.tampilTautkanAkun && perluAjakanTautkan(
+                perlu = _uiState.value.perluTautkanAkun,
+                popUpLain = _uiState.value.popUpDataPenelitian || _uiState.value.ajakanSheet != null ||
+                    _uiState.value.konfirmasiGender != null,
+                jumlah = sharedPreferences.getInt(KEY_AJAKAN_TAUTKAN_JUMLAH, 0),
+                terakhirMs = sharedPreferences.getLong(KEY_AJAKAN_TAUTKAN_TERAKHIR, 0L),
+                nowMs = nowMs
+            )
+        ) {
+            sharedPreferences.edit()
+                .putInt(KEY_AJAKAN_TAUTKAN_JUMLAH, sharedPreferences.getInt(KEY_AJAKAN_TAUTKAN_JUMLAH, 0) + 1)
+                .putLong(KEY_AJAKAN_TAUTKAN_TERAKHIR, nowMs)
+                .apply()
+            _uiState.update { it.copy(tampilTautkanAkun = true) }
         }
     }
 

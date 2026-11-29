@@ -360,11 +360,12 @@ fun HomeScreen(
         if (uiState.tampilTautkanAkun) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = viewModel::tutupTautkanAkun,
-                title = { Text("Tautkan akun dulu") },
+                title = { Text("Catatanmu belum terkirim") },
                 text = {
                     Text(
-                        "Ikut penelitian hanya untuk akun Google atau email. Catatanmu tetap tersimpan di HP " +
-                            "dan baru dikirim setelah akun ditautkan."
+                        "Sejak versi 1.3.0, catatan penelitian hanya dikirim dari akun Google atau email. " +
+                            "Catatanmu aman di HP dan langsung terkirim setelah akun ditautkan. " +
+                            "Riwayatmu tidak hilang."
                     )
                 },
                 confirmButton = {
@@ -614,6 +615,19 @@ fun HomeScreenContent(
                 )
             }
 
+            // 1.3.1: izin lokasi belum ada DAN jadwal masih perkiraan -> satu kartu dengan dua pilihan,
+            // bukan dua banner bertumpuk yang mendorong kartu ibadah ke bawah.
+            val gabungLokasiKota = showLocationPermissionBanner && !locationPermissionGranted &&
+                (uiState.tawarkanPilihKota || uiState.jadwalPerkiraan)
+            if (gabungLokasiKota) {
+                item(key = "lokasi_atau_kota") {
+                    com.islami.Aha.ui.home.components.BannerLokasiAtauKota(
+                        onIzinkanLokasi = onRequestLocationPermission,
+                        onPilihKota = onPilihKotaJadwal,
+                        onLewati = if (uiState.tawarkanPilihKota) onLewatiPilihKota else null
+                    )
+                }
+            } else
             // P2.1: tanpa lokasi & kota: tawarkan pilih kota sekali; selama jadwal perkiraan, banner kecil.
             if (uiState.tawarkanPilihKota) {
                 item(key = "pilih_kota_jadwal") {
@@ -626,7 +640,7 @@ fun HomeScreenContent(
             }
 
             // Permission banners
-            if (showLocationPermissionBanner && !locationPermissionGranted) {
+            if (showLocationPermissionBanner && !locationPermissionGranted && !gabungLokasiKota) {
                 item {
                     PermissionBanner(
                         icon = Icons.Filled.LocationOn,

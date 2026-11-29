@@ -42,6 +42,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
     @InstallIn(SingletonComponent::class)
     interface ActionEntryPoint {
         fun defaultHabitCompletion(): DefaultHabitCompletionRepository
+        fun researchLogRepository(): com.islami.Aha.data.research.ResearchLogRepository
     }
 
     data class Payload(
@@ -298,13 +299,20 @@ class ReminderActionReceiver : BroadcastReceiver() {
         } else {
             "Alhamdulillah, sudah tercatat"
         }
+        // 1.3.1: peserta anonim yang hanya mencatat dari notifikasi tetap diberi tahu, tanpa notifikasi tambahan.
+        val research = runCatching {
+            EntryPointAccessors.fromApplication(context.applicationContext, ActionEntryPoint::class.java).researchLogRepository()
+        }.getOrNull()
+        val belumTerkirim = research != null && research.researchConsent() == true && !research.akunBolehIkutPenelitian()
+        val teksTampil = if (belumTerkirim) "$teks · Tautkan akun di aplikasi agar terkirim ke penelitian" else teks
         val builder = NotificationCompat.Builder(context, CONFIRM_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_aha)
             .setColor(0xFF0D7C5F.toInt())
             .setContentTitle(
                 LABEL_CARA[cara]?.let { "${p.namaTampil} tercatat · $it" } ?: "${p.namaTampil} tercatat"
             )
-            .setContentText(teks)
+            .setContentText(teksTampil)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(teksTampil))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
             .setAutoCancel(true)
@@ -312,8 +320,8 @@ class ReminderActionReceiver : BroadcastReceiver() {
         if (bisaDibatalkan) {
             builder.addAction(0, "Batalkan", pendingIntent(context, ACTION_BATALKAN, p))
         }
-        // Salah pilih sendiri/berjamaah: ketuk untuk menggantinya di kartu.
-        if (cara != null) {
+        // Salah pilih sendiri/berjamaah: ketuk untuk menggantinya di kartu (atau menautkan akun).
+        if (cara != null || belumTerkirim) {
             builder.setContentIntent(
                 PendingIntent.getActivity(
                     context, p.notificationId,
