@@ -16,7 +16,9 @@ class KanalNotifikasiTest {
         assertEquals(
             setOf(
                 "sholat_wajib_subuh", "sholat_wajib_dzuhur", "sholat_wajib_ashar", "sholat_wajib_maghrib", "sholat_wajib_isya",
-                "sholat_sunnah", "puasa_sunnah", "sahur", "dzikir_tilawah", "mode_cuti", "aha_konfirmasi"
+                "sholat_sunnah", "puasa_sunnah", "sahur", "dzikir_tilawah", "mode_cuti", "aha_konfirmasi",
+                // 1.3.1: notifikasi sholat bertahap (opsi B).
+                "aha_tanya_sholat", "aha_pengingat_ulang"
             ),
             KanalNotifikasi.SEMUA
         )

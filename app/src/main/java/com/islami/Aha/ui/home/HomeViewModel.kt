@@ -106,9 +106,9 @@ class HomeViewModel @Inject constructor(
          * R6.2: "Apa yang membuat ... tertinggal?" ditanyakan untuk SEMUA sholat wajib (Subuh, Dzuhur/Jumat, Ashar,
          * Maghrib, Isya), baik sesudah tombol Tertinggal maupun sesudah menjawab qadha ([perlu] = true).
          */
-        fun pertanyaanAlasan(habit: Habit, detail: String?, perlu: Boolean): PertanyaanSholat? =
+        fun pertanyaanAlasan(habit: Habit, detail: String?, perlu: Boolean, tanggal: String? = null): PertanyaanSholat? =
             if (perlu && detail != null && com.islami.Aha.data.jadwal.JendelaSholat.terkaitSholat(detail) != null) {
-                PertanyaanSholat.Alasan(habit)
+                PertanyaanSholat.Alasan(habit, tanggal)
             } else null
 
         /** Q2: pop-up "Lengkapi data penelitian": paling banyak [POPUP_DATA_MAKS] kali, jeda [POPUP_DATA_JEDA_HARI] hari. */
@@ -236,6 +236,7 @@ class HomeViewModel @Inject constructor(
         }
         loadHabits()
         observeResearchIbadah()
+        observePermintaanNotifikasi()
         launchSafely("leburDzikirSetelahSholat") { dzikirHabitRepository.leburDzikirSetelahSholat() }
         hitungLengkapiProfil()
         startPeriodicHomeUpdates()
@@ -923,15 +924,46 @@ class HomeViewModel @Inject constructor(
     /** Paket 1: jawaban "Kapan kamu sholat ...?" (dicatat_terlambat / qadha). Qadha lanjut ke pertanyaan alasan. */
     fun jawabSholatTerlambat(habit: Habit, jawaban: String) {
         val qadha = jawaban == com.islami.Aha.data.research.ResearchSchema.KeteranganWaktu.QADHA
-        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, _uiState.value.detailSholat(habit), qadha)) }
-        centangSholat(habit, jawabanTerlambat = jawaban)
+        val tanggal = (_uiState.value.pertanyaanSholat as? PertanyaanSholat.Terlambat)?.tanggal
+        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, _uiState.value.detailSholat(habit), qadha, tanggal)) }
+        centangSholat(habit, jawabanTerlambat = jawaban, tanggalPaksa = tanggal)
     }
 
     /** Paket 1: jawaban alasan (sesudah Tertinggal atau qadha); null = dilewati. */
     fun jawabAlasanTertinggal(habit: Habit, alasan: String?) {
+        val tanggal = (_uiState.value.pertanyaanSholat as? PertanyaanSholat.Alasan)?.tanggal ?: DateUtils.getTodayKey()
         _uiState.update { it.copy(pertanyaanSholat = null) }
         if (alasan == null) return
-        viewModelScope.launch { defaultHabitCompletion.setAlasanTertinggal(habit.id, DateUtils.getTodayKey(), alasan) }
+        viewModelScope.launch { defaultHabitCompletion.setAlasanTertinggal(habit.id, tanggal, alasan) }
+    }
+
+    /**
+     * 1.3.1: tombol notifikasi yang dijawab di aplikasi. "Tidak sempat" langsung dicatat "tidak"
+     * (dari_notifikasi) lalu alasannya ditanya; "Sudah" yang terlambat menanyakan "Kapan kamu sholat?".
+     */
+    private fun observePermintaanNotifikasi() {
+        viewModelScope.launch {
+            com.islami.Aha.util.PermintaanNotifikasi.permintaan.collect { p ->
+                p ?: return@collect
+                com.islami.Aha.util.PermintaanNotifikasi.selesai(p)
+                val habit = habitDao.getHabitById(p.habitDbId) ?: return@collect
+                val tanggal = p.tanggal.takeIf { it != DateUtils.getTodayKey() }
+                when (p.jenis) {
+                    com.islami.Aha.util.PermintaanNotifikasi.Jenis.TIDAK_SEMPAT -> {
+                        val ok = defaultHabitCompletion.markTertinggal(
+                            habit.id, p.tanggal, com.islami.Aha.data.research.ResearchSchema.Sumber.DARI_NOTIFIKASI
+                        )
+                        if (!ok) return@collect
+                        if (tanggal == null) com.islami.Aha.util.TertinggalStore.tandai(context, habit.id)
+                        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, it.detailSholat(habit), true, tanggal)) }
+                    }
+                    com.islami.Aha.util.PermintaanNotifikasi.Jenis.TERLAMBAT -> {
+                        if (defaultHabitCompletion.isCompletedOn(habit.id, p.tanggal)) return@collect
+                        _uiState.update { it.copy(pertanyaanSholat = PertanyaanSholat.Terlambat(habit, tanggal)) }
+                    }
+                }
+            }
+        }
     }
 
     fun tutupPertanyaanSholat() {
@@ -951,12 +983,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun centangSholat(habit: Habit, jawabanTerlambat: String?) {
+    private fun centangSholat(habit: Habit, jawabanTerlambat: String?, tanggalPaksa: String? = null) {
         viewModelScope.launch {
             // Q4: Tarawih 00.00-Subuh dicatat untuk malam sebelumnya (seperti Tahajud/Witir).
-            val tanggal = _uiState.value.tanggalDefault[habit.id] ?: DateUtils.getTodayKey()
-            val willComplete = if (habit.id in _uiState.value.tanggalDefault) !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
-            else !habit.isCompleted
+            // 1.3.1: [tanggalPaksa] = hari ibadah dari notifikasi (mis. Isya kemarin), selalu mencentang.
+            val tanggal = tanggalPaksa ?: _uiState.value.tanggalDefault[habit.id] ?: DateUtils.getTodayKey()
+            val willComplete = when {
+                tanggalPaksa != null -> !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
+                habit.id in _uiState.value.tanggalDefault -> !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
+                else -> !habit.isCompleted
+            }
             // Jalur yang sama dengan tombol "Sudah" di notifikasi (DefaultHabitCompletionRepository).
             val sumber = if (willComplete) {
                 com.islami.Aha.util.NotifikasiSesi.sumberUntuk(

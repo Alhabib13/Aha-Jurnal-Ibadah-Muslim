@@ -25,7 +25,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Dibuka dari badan notifikasi pengingat (bukan saat dibuat ulang karena rotasi).
-        if (savedInstanceState == null) NotifikasiSesi.dariIntent(intent)
+        if (savedInstanceState == null) {
+            // Urutan penting: permintaan dibaca sebelum NotifikasiSesi membuang extra-nya.
+            com.islami.Aha.util.PermintaanNotifikasi.dariIntent(this, intent)
+            NotifikasiSesi.dariIntent(intent)
+        }
 
         enableEdgeToEdge()
 
@@ -59,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        com.islami.Aha.util.PermintaanNotifikasi.dariIntent(this, intent)
         NotifikasiSesi.dariIntent(intent)
     }
 }

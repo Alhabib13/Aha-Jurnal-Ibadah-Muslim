@@ -26,9 +26,15 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Tombol di notifikasi pengingat: Sudah / Nanti / Tertinggal, dan Batalkan pada
- * konfirmasi "tercatat". "Sudah" menulis "dikerjakan" dan "Tertinggal" menulis "tidak",
- * keduanya dengan sumber_pencatatan = dari_notifikasi.
+ * Tombol di notifikasi pengingat, semuanya dengan sumber_pencatatan = dari_notifikasi.
+ *
+ * Sholat wajib (1.3.1, lihat [TahapSholat]): Ingatkan 15 mnt, Sendiri / Berjamaah (menulis
+ * "dikerjakan" beserta cara_sholat), Belum (menjadwalkan pengingat terakhir), dan Batalkan pada
+ * konfirmasi "tercatat". "Tidak sempat" bukan siaran: tombolnya langsung membuka aplikasi
+ * ([PermintaanNotifikasi]) agar alasannya ditanyakan.
+ *
+ * Sholat Jumat dan ibadah lain: Sudah / Nanti. ACTION_TERTINGGAL tinggal untuk notifikasi 1.3.0
+ * yang mungkin masih tersisa di panel saat aplikasi diperbarui.
  */
 class ReminderActionReceiver : BroadcastReceiver() {
 
@@ -57,7 +63,17 @@ class ReminderActionReceiver : BroadcastReceiver() {
         const val ACTION_NANTI = "com.islami.Aha.action.NANTI"
         const val ACTION_TERTINGGAL = "com.islami.Aha.action.TERTINGGAL"
         const val ACTION_BATALKAN = "com.islami.Aha.action.BATALKAN"
+        const val ACTION_SENDIRI = "com.islami.Aha.action.SENDIRI"
+        const val ACTION_BERJAMAAH = "com.islami.Aha.action.BERJAMAAH"
+        const val ACTION_BELUM = "com.islami.Aha.action.BELUM"
         const val SNOOZE_MINUTES = 15
+        /** Penanda tombol "Berjamaah": rumah atau masjid ditentukan saat ditekan. */
+        private const val BERJAMAAH = "berjamaah"
+        private val LABEL_CARA = mapOf(
+            ResearchSchema.CaraSholat.SENDIRI to "sendiri",
+            ResearchSchema.CaraSholat.BERJAMAAH_RUMAH to "berjamaah di rumah",
+            ResearchSchema.CaraSholat.BERJAMAAH_MASJID to "berjamaah di masjid"
+        )
 
         /** Batalkan hanya sah sebentar setelah "Sudah" (notifikasinya hilang setelah 10 detik). */
         private const val UNDO_VISIBLE_MS = 10_000L
@@ -102,6 +118,15 @@ class ReminderActionReceiver : BroadcastReceiver() {
             )
         }
 
+        /** "Tidak sempat" atau "Sudah" yang terlambat: buka aplikasi ke pertanyaannya. */
+        fun bukaPertanyaan(context: Context, jenis: PermintaanNotifikasi.Jenis, p: Payload): PendingIntent =
+            PendingIntent.getActivity(
+                context,
+                java.util.Objects.hash(p.notificationId, jenis.name),
+                PermintaanNotifikasi.intent(context, jenis, p.habitDbId, p.habitId, p.tanggal, p.notificationId),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
         private fun snoozeRequestCode(p: Payload) = java.util.Objects.hash(p.habitId, "snooze")
 
         private fun snoozeIntent(context: Context, p: Payload): PendingIntent {
@@ -128,9 +153,26 @@ class ReminderActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_NANTI -> {
                 nm.cancel(p.notificationId)
+                // Pertanyaan otomatis diganti pengingat yang diminta ini.
+                PengingatSholat.batalkan(context, p.habitId, TahapSholat.TANYA)
                 val waktu = jadwalkanUlang(context, p)
                 toast(context, "Diingatkan lagi pukul $waktu")
             }
+            ACTION_BELUM -> jalankan(context) { repo ->
+                nm.cancel(p.notificationId)
+                batalkanPengingatUlang(context, p)
+                val akhir = repo.jendelaSholat(p.habitDbId, p.tanggal)?.akhirMs
+                val t = TahapSholat.waktuAkhir(System.currentTimeMillis(), akhir)
+                val pesan = if (t != null) {
+                    PengingatSholat.jadwalkan(context, p.habitId, p.habitName, p.hour, p.minute, p.tanggal, TahapSholat.AKHIR, t)
+                    "Oke, diingatkan sekali lagi pukul ${jam(t)}"
+                } else {
+                    "Oke. Catat di aplikasi kalau sudah sholat"
+                }
+                withContext(Dispatchers.Main) { toast(context, pesan) }
+            }
+            ACTION_SENDIRI -> catat(context, p, ResearchSchema.CaraSholat.SENDIRI)
+            ACTION_BERJAMAAH -> catat(context, p, BERJAMAAH)
             ACTION_TERTINGGAL -> jalankan(context) { repo ->
                 nm.cancel(p.notificationId)
                 batalkanPengingatUlang(context, p)
@@ -142,20 +184,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
                 AhaWidgetUpdater.requestUpdate(context)
                 withContext(Dispatchers.Main) { toast(context, "${p.namaTampil} ditandai tertinggal") }
             }
-            ACTION_SUDAH -> jalankan(context) { repo ->
-                batalkanPengingatUlang(context, p)
-                TertinggalStore.hapus(context, p.habitDbId)
-                val hasil = repo.setCompleted(p.habitDbId, true, ResearchSchema.Sumber.DARI_NOTIFIKASI, dateKey = p.tanggal)
-                if (hasil == null) {
-                    nm.cancel(p.notificationId)
-                    return@jalankan
-                }
-                if (hasil.berubah) {
-                    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                        .putLong("undo_${p.habitDbId}", System.currentTimeMillis()).apply()
-                }
-                tampilkanKonfirmasi(context, p, repo, bisaDibatalkan = hasil.berubah)
-            }
+            ACTION_SUDAH -> catat(context, p, cara = null)
             ACTION_BATALKAN -> jalankan(context) { repo ->
                 nm.cancel(p.notificationId)
                 val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -167,6 +196,70 @@ class ReminderActionReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    /**
+     * Catat "dikerjakan" dari notifikasi. [cara] = cara_sholat ([BERJAMAAH] = pilihan berjamaah
+     * terakhir), null untuk Jumat, ibadah sunnah, dan notifikasi 1.3.0.
+     */
+    private fun catat(context: Context, p: Payload, cara: String?) = jalankan(context) { repo ->
+        val nm = context.getSystemService(NotificationManager::class.java)
+        batalkanPengingatUlang(context, p)
+        PengingatSholat.batalkan(context, p.habitId)
+        TertinggalStore.hapus(context, p.habitDbId)
+        // Waktunya sudah habis: "kapan kamu sholat" ditanyakan di aplikasi, tidak ditebak di sini.
+        if (p.isFardhu && repo.posisiSholat(p.habitDbId, p.tanggal) == com.islami.Aha.data.jadwal.JendelaSholat.Posisi.SUDAH_HABIS) {
+            tampilkanWaktuHabis(context, p)
+            return@jalankan
+        }
+        val caraTersimpan = when (cara) {
+            BERJAMAAH -> TahapSholat.caraBerjamaah(
+                repo.caraBerjamaahTerakhir(),
+                lakiLaki = UserPreferencesManager.gender.value == GenderProfile.MALE
+            )
+            else -> cara
+        }
+        val hasil = repo.setCompleted(
+            p.habitDbId, true, ResearchSchema.Sumber.DARI_NOTIFIKASI,
+            dateKey = p.tanggal, caraSholat = caraTersimpan
+        )
+        if (hasil == null) {
+            nm.cancel(p.notificationId)
+            return@jalankan
+        }
+        if (hasil.berubah) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong("undo_${p.habitDbId}", System.currentTimeMillis()).apply()
+        }
+        tampilkanKonfirmasi(context, p, repo, bisaDibatalkan = hasil.berubah, cara = caraTersimpan.takeIf { hasil.berubah })
+    }
+
+    private fun buatChannelKonfirmasi(nm: NotificationManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CONFIRM_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CONFIRM_CHANNEL_ID, "Konfirmasi catatan", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Konfirmasi singkat setelah mencatat dari notifikasi"
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+            )
+        }
+    }
+
+    /** "Sudah" ditekan setelah waktunya habis (notifikasi tertinggal di panel): ajak catat di aplikasi. */
+    private fun tampilkanWaktuHabis(context: Context, p: Payload) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        buatChannelKonfirmasi(nm)
+        val builder = NotificationCompat.Builder(context, CONFIRM_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_aha)
+            .setColor(0xFF0D7C5F.toInt())
+            .setContentTitle("Waktu ${p.namaTampil} sudah habis")
+            .setContentText("Ketuk untuk mencatat di aplikasi")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setContentIntent(bukaPertanyaan(context, PermintaanNotifikasi.Jenis.TERLAMBAT, p))
+        nm.notify(p.notificationId, builder.build())
     }
 
     private fun jalankan(context: Context, block: suspend (DefaultHabitCompletionRepository) -> Unit) {
@@ -189,18 +282,11 @@ class ReminderActionReceiver : BroadcastReceiver() {
         context: Context,
         p: Payload,
         repo: DefaultHabitCompletionRepository,
-        bisaDibatalkan: Boolean
+        bisaDibatalkan: Boolean,
+        cara: String? = null
     ) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CONFIRM_CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CONFIRM_CHANNEL_ID, "Konfirmasi catatan", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Konfirmasi singkat setelah mencatat dari notifikasi"
-                    setSound(null, null)
-                    enableVibration(false)
-                }
-            )
-        }
+        buatChannelKonfirmasi(nm)
         val teks = if (p.isFardhu) {
             val (selesai, total) = repo.fardhuProgressOn(p.tanggal)
             val hari = when (p.tanggal) {
@@ -215,7 +301,9 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val builder = NotificationCompat.Builder(context, CONFIRM_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_aha)
             .setColor(0xFF0D7C5F.toInt())
-            .setContentTitle("${p.namaTampil} tercatat")
+            .setContentTitle(
+                LABEL_CARA[cara]?.let { "${p.namaTampil} tercatat · $it" } ?: "${p.namaTampil} tercatat"
+            )
             .setContentText(teks)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
@@ -223,6 +311,18 @@ class ReminderActionReceiver : BroadcastReceiver() {
             .setTimeoutAfter(UNDO_VISIBLE_MS)
         if (bisaDibatalkan) {
             builder.addAction(0, "Batalkan", pendingIntent(context, ACTION_BATALKAN, p))
+        }
+        // Salah pilih sendiri/berjamaah: ketuk untuk menggantinya di kartu.
+        if (cara != null) {
+            builder.setContentIntent(
+                PendingIntent.getActivity(
+                    context, p.notificationId,
+                    Intent(context, com.islami.Aha.MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
         }
         // Id yang sama: notifikasi pengingat berubah menjadi konfirmasi.
         nm.notify(p.notificationId, builder.build())
@@ -244,6 +344,11 @@ class ReminderActionReceiver : BroadcastReceiver() {
             Locale.ROOT, "%02d.%02d",
             cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE)
         )
+    }
+
+    private fun jam(ms: Long): String {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        return String.format(Locale.ROOT, "%02d.%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
     }
 
     private fun batalkanPengingatUlang(context: Context, p: Payload) {

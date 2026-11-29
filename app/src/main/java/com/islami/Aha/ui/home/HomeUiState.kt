@@ -43,9 +43,10 @@ data class IqroProgressUi(val jilid: Int, val halaman: Int, val tanggal: String,
 sealed class PertanyaanSholat {
     abstract val habit: Habit
     /** Dicentang setelah waktunya habis: "Kapan kamu sholat ...?". */
-    data class Terlambat(override val habit: Habit) : PertanyaanSholat()
+    data class Terlambat(override val habit: Habit, val tanggal: String? = null) : PertanyaanSholat()
     /** Sesudah Tertinggal atau sesudah memilih qadha: alasan. */
-    data class Alasan(override val habit: Habit) : PertanyaanSholat()
+    data class Alasan(override val habit: Habit, val tanggal: String? = null) : PertanyaanSholat()
+    // tanggal: hari ibadah bila bukan hari ini (mis. Isya kemarin yang ditanya dari notifikasi setelah tengah malam).
 }
 
 /** Paket 2: dialog jam saat menyalakan / mematikan Mode Cuti. */
