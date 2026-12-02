@@ -163,7 +163,13 @@ class ReminderActionReceiver : BroadcastReceiver() {
                 nm.cancel(p.notificationId)
                 batalkanPengingatUlang(context, p)
                 val akhir = repo.jendelaSholat(p.habitDbId, p.tanggal)?.akhirMs
-                val t = TahapSholat.waktuAkhir(System.currentTimeMillis(), akhir)
+                // Isya: paling lambat 21.30 hari ibadahnya, bukan 30 menit sebelum Subuh.
+                val batasMalam = if (p.habitName.endsWith("Isya")) runCatching {
+                    java.time.LocalDate.parse(p.tanggal)
+                        .atTime(TahapSholat.JAM_BATAS_MALAM, TahapSholat.MENIT_BATAS_MALAM)
+                        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.getOrNull() else null
+                val t = TahapSholat.waktuAkhir(System.currentTimeMillis(), akhir, batasMalam)
                 val pesan = if (t != null) {
                     PengingatSholat.jadwalkan(context, p.habitId, p.habitName, p.hour, p.minute, p.tanggal, TahapSholat.AKHIR, t)
                     "Oke, diingatkan sekali lagi pukul ${jam(t)}"
@@ -225,7 +231,9 @@ class ReminderActionReceiver : BroadcastReceiver() {
             dateKey = p.tanggal, caraSholat = caraTersimpan
         )
         if (hasil == null) {
+            // Ditolak (waktunya belum masuk, Mode Cuti, atau habit terhapus): jangan hilang tanpa kabar.
             nm.cancel(p.notificationId)
+            withContext(Dispatchers.Main) { toast(context, "${p.namaTampil} belum bisa dicatat dari notifikasi. Buka aplikasi untuk mencatat.") }
             return@jalankan
         }
         if (hasil.berubah) {

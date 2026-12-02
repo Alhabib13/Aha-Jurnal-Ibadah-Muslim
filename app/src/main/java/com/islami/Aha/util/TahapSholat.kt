@@ -42,10 +42,17 @@ enum class TahapSholat(val kode: String) {
             return tanya.takeIf { akhirMs == null || akhirMs - tanya >= SISA_MINIMAL_MS }
         }
 
-        /** Kapan pengingat terakhir dikirim sesudah "Belum" ditekan pada [nowMs]; null = tidak ada. */
-        fun waktuAkhir(nowMs: Long, akhirMs: Long?): Long? {
+        /** Pengingat terakhir Isya paling lambat jam ini (waktu Isya berakhir di Subuh, saat orang tidur). */
+        const val JAM_BATAS_MALAM = 21
+        const val MENIT_BATAS_MALAM = 30
+
+        /**
+         * Kapan pengingat terakhir dikirim sesudah "Belum" ditekan pada [nowMs]; null = tidak ada.
+         * [batasMalamMs] (Isya): pengingat tidak dikirim lewat dari jam itu walau waktunya masih panjang.
+         */
+        fun waktuAkhir(nowMs: Long, akhirMs: Long?, batasMalamMs: Long? = null): Long? {
             akhirMs ?: return null
-            val akhir = akhirMs - MENIT_SEBELUM_HABIS * MENIT_MS
+            val akhir = (akhirMs - MENIT_SEBELUM_HABIS * MENIT_MS).let { if (batasMalamMs != null) minOf(it, batasMalamMs) else it }
             // Paling cepat 10 menit lagi; kalau lebih mepet, pengingat kedua malah mengganggu.
             return akhir.takeIf { it - nowMs >= SISA_MINIMAL_MS }
         }

@@ -271,8 +271,10 @@ class NotificationReceiver : BroadcastReceiver() {
                 "Tidak perlu mencatat sekarang. Aha akan bertanya sekitar ${TahapSholat.MENIT_TANYA} menit lagi."
             TahapSholat.TANYA, TahapSholat.ULANG -> "Sudah sholat ${p.namaTampil}?" to
                 "Pilih di bawah, atau abaikan saja."
-            TahapSholat.AKHIR -> (if (akhirMs != null) "${p.namaTampil} belum tercatat · sisa ${TahapSholat.sisaMenit(nowMs, akhirMs)} mnt"
-                else "${p.namaTampil} belum tercatat") to "Pilih di bawah kalau sudah sholat."
+            // Isya dibatasi 21.30 (sisa waktunya berjam-jam): "sisa" hanya ditulis bila tinggal sedikit.
+            TahapSholat.AKHIR -> (akhirMs?.let { TahapSholat.sisaMenit(nowMs, it) }?.takeIf { it <= 90 }
+                ?.let { "${p.namaTampil} belum tercatat · sisa $it mnt" } ?: "${p.namaTampil} belum tercatat") to
+                "Pilih di bawah kalau sudah sholat."
         }
 
         val builder = NotificationCompat.Builder(context, channelId)

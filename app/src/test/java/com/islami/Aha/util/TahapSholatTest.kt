@@ -65,4 +65,14 @@ class TahapSholatTest {
         assertEquals(TahapSholat.ADZAN, TahapSholat.dariKode(null))
         assertEquals(TahapSholat.ADZAN, TahapSholat.dariKode("lain"))
     }
+
+    @Test
+    fun `Isya - pengingat terakhir paling lambat batas malam, bukan menjelang Subuh`() {
+        val adzan = 1_000_000 * menit
+        val subuh = adzan + 9 * 60 * menit
+        val batas = adzan + 2 * 60 * menit
+        assertEquals(batas, TahapSholat.waktuAkhir(adzan + 25 * menit, subuh, batas))
+        // Ditekan terlalu dekat dengan batas malam: tidak ada pengingat kedua.
+        assertNull(TahapSholat.waktuAkhir(batas - 5 * menit, subuh, batas))
+    }
 }
