@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -202,7 +204,7 @@ private fun KartuHariIni(s: StatisticUiState) {
                 Text("HARI INI", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFBFEBDB), letterSpacing = 0.5.sp)
                 Text(
                     when {
-                        s.todayTotal > 0 -> "${s.todayCompleted} dari ${s.todayTotal} dicatat"
+                        s.todayTotal > 0 -> "${s.todayCompleted} dari ${s.todayTotal} dikerjakan"
                         s.modeCuti -> "Mode Cuti aktif"
                         else -> "Belum ada ibadah harian"
                     },
@@ -470,8 +472,10 @@ private fun ChipDetail(c: ChipCatatan) {
 @Composable
 private fun KisiPerIbadah(s: StatisticUiState, onAddHabit: () -> Unit, onAddDzikir: () -> Unit) {
     val p = s.pekan
+    // Tinggi kartu mengikuti isi (dulu 100 dp tetap: keterangan baris kedua terpotong); sebaris tetap sama tinggi.
+    val baris = Modifier.height(IntrinsicSize.Min)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(baris, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KotakIbadah(
                 judul = "Sholat fardhu", warna = HijauAksen, angka = p.sholatFardhu, satuan = "kali",
                 keterangan = p.sholatTersering?.let { "Paling sering dicatat: $it" } ?: "Dari 7 hari terakhir",
@@ -485,7 +489,7 @@ private fun KisiPerIbadah(s: StatisticUiState, onAddHabit: () -> Unit, onAddDzik
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(baris, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KotakIbadah(
                 judul = "Tilawah", warna = EmasTilawah, angka = p.tilawahHalaman, satuan = "halaman",
                 keterangan = "${p.tilawahHari} hari ada bacaan",
@@ -515,7 +519,8 @@ private fun KotakIbadah(
 ) {
     Column(
         modifier = modifier
-            .height(100.dp)
+            .fillMaxHeight()
+            .heightIn(min = 100.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
             .padding(12.dp),

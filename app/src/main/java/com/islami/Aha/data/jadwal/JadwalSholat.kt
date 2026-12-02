@@ -40,6 +40,26 @@ data class JadwalHari(
     /** Lima waktu wajib berformat HH:mm. Jadwal yang tidak lengkap tidak dipakai. */
     fun lengkap(): Boolean = listOf(subuh, dzuhur, ashar, maghrib, isya).all { HHMM.matches(it) }
 
+    /**
+     * Jadwal yang sama dinyatakan dalam jam dinding zona [ke] (mis. zona HP). Jadwal tersimpan memakai
+     * zona lokasinya; bila zona HP berbeda (lokasi lama dari kota/negara lain, atau HP diatur manual),
+     * kartu, pengingat, dan teks Beranda harus memakai jam HP agar sama dengan kunci kartu dan jendela
+     * sholat (yang dihitung dari [dari]). Nilai yang bukan HH:mm dibiarkan.
+     */
+    fun keZona(dari: java.time.ZoneId, ke: java.time.ZoneId, tanggal: java.time.LocalDate): JadwalHari {
+        val siang = tanggal.atTime(12, 0)
+        if (dari.rules.getOffset(siang.atZone(dari).toInstant()) == ke.rules.getOffset(siang.atZone(dari).toInstant())) {
+            return this
+        }
+        fun ubah(hhmm: String): String {
+            if (!HHMM.matches(hhmm)) return hhmm
+            val (j, m) = hhmm.split(":").map { it.toInt() }
+            val t = tanggal.atTime(j, m).atZone(dari).withZoneSameInstant(ke)
+            return String.format(java.util.Locale.ROOT, "%02d:%02d", t.hour, t.minute)
+        }
+        return JadwalHari(ubah(imsak), ubah(subuh), ubah(terbit), ubah(dzuhur), ubah(ashar), ubah(maghrib), ubah(isya))
+    }
+
     companion object {
         val HHMM = Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$")
     }

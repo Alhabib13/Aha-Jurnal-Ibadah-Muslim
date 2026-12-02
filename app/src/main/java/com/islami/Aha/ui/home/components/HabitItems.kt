@@ -385,13 +385,18 @@ internal fun IsiLingkaran(selesai: Boolean, tertinggal: Boolean, ukuran: Dp, war
 @Composable
 private fun TombolTertinggal(aktif: Boolean, onTandai: () -> Unit, onBatal: () -> Unit) {
     val keterangan = if (aktif) "Ditandai tertinggal. Ketuk lagi untuk membatalkan." else "Belum ditandai"
-    val warnaTeks = if (aktif) MerahTertinggal.teks() else MaterialTheme.colorScheme.primary
+    // 1.3.0: belum aktif = tombol netral bergaris "Tandai tertinggal" (dulu teks hijau "Tertinggal" yang
+    // terbaca seperti status/selesai). Aktif = pil merah "Tertinggal" dengan silang.
+    val warnaTeks = if (aktif) MerahTertinggal.teks() else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .height(30.dp)
             .clip(CircleShape)
-            .then(if (aktif) Modifier.background(MerahTertinggal.copy(alpha = 0.16f)) else Modifier)
+            .then(
+                if (aktif) Modifier.background(MerahTertinggal.copy(alpha = 0.16f))
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            )
             .toggleable(value = aktif, role = Role.Switch) { if (aktif) onBatal() else onTandai() }
             .semantics { stateDescription = keterangan }
             .padding(horizontal = 10.dp)
@@ -400,7 +405,7 @@ private fun TombolTertinggal(aktif: Boolean, onTandai: () -> Unit, onBatal: () -
             Icon(Icons.Default.Close, contentDescription = null, tint = warnaTeks, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text("Tertinggal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warnaTeks)
+        Text(if (aktif) "Tertinggal" else "Tandai tertinggal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warnaTeks)
     }
 }
 

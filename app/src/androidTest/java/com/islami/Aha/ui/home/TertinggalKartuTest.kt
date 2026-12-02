@@ -41,12 +41,12 @@ class TertinggalKartuTest {
                 onBatalTertinggal = { aksi += "batal"; tertinggal = false }
             )
         }
-        compose.onNodeWithText("Tertinggal").assertIsOff().performClick()
+        compose.onNodeWithText("Tandai tertinggal").assertIsOff().performClick()
         compose.onNodeWithText("Tertinggal").assertIsOn()
         // Kartu bertanda tertinggal: mengetuk kartu/lingkaran tidak mencentang.
         compose.onNodeWithText("Subuh").performClick()
         compose.onNodeWithText("Tertinggal").performClick()
-        compose.onNodeWithText("Tertinggal").assertIsOff()
+        compose.onNodeWithText("Tandai tertinggal").assertIsOff()
         // Setelah dibatalkan, kartu bisa dicentang seperti biasa.
         compose.onNodeWithText("Subuh").performClick()
         compose.waitForIdle()

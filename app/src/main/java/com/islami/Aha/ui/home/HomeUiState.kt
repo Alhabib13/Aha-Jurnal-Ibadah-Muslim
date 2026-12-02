@@ -187,6 +187,8 @@ data class HomeUiState(
     // ---- P1: kunci kartu sesuai waktu ----
     /** Kunci kartu -> saat jendelanya terbuka (epoch ms). Kunci: "default_<id>", "sunnah_<id>", "dzikir_<id>". */
     val kunciKartu: Map<String, Long> = emptyMap(),
+    /** 1.3.0: kartu "Minggu ini" (null = belum ada catatan untuk diringkas). */
+    val ringkasanMinggu: RingkasanMinggu? = null,
     /** Habit sunnah yang tanggal pencatatannya bukan hari ini (tahajud/witir sebelum Subuh): id -> tanggal. */
     val tanggalSunnah: Map<String, String> = emptyMap(),
     /** P2.1: jadwal hari ini perkiraan dari zona waktu HP (tanpa lokasi & kota): tampilkan banner. */

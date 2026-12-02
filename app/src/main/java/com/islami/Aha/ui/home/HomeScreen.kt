@@ -130,7 +130,12 @@ fun HomeScreen(
     var showLocationPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var showLocationServiceDialog by rememberSaveable { mutableStateOf(false) }
     var hasPromptedLocationPermission by rememberSaveable { mutableStateOf(false) }
-    var hasPromptedLocationService by rememberSaveable { mutableStateOf(false) }
+    // 1.3.0: dialog "Aktifkan Layanan Lokasi" muncul sendiri paling banyak sekali per JEDA_DIALOG_LOKASI_HARI
+    // (dulu setiap Beranda dibuka, dan muncul lagi setelah pop-up Google ditolak). Ketuk chip lokasi
+    // tetap membukanya kapan saja.
+    var hasPromptedLocationService by rememberSaveable {
+        mutableStateOf(dialogLokasiBaruDitanya(context))
+    }
     var hasAutoRequestedLocationPermission by rememberSaveable { mutableStateOf(false) }
 
     var backPressedTime by remember { mutableLongStateOf(0L) }
@@ -147,13 +152,11 @@ fun HomeScreen(
     val locationSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) {
-        if (LocationHelper.isLocationEnabled(context)) {
-            showLocationServiceDialog = false
-            viewModel.refreshLocation(force = true)
-        } else {
-            // Keep app usable with last known location fallback.
-            viewModel.refreshLocation(force = true)
-        }
+        showLocationServiceDialog = false
+        hasPromptedLocationService = true
+        tandaiDialogLokasiDitanya(context)
+        // Ditolak: tetap pakai lokasi terakhir / kota pilihan.
+        viewModel.refreshLocation(force = true)
     }
 
     val locationPermission = rememberLocationPermissionState(
@@ -451,6 +454,7 @@ fun HomeScreen(
             onDismissRequest = {
                 showLocationServiceDialog = false
                 hasPromptedLocationService = true
+                tandaiDialogLokasiDitanya(context)
                 viewModel.refreshLocation()
             },
             title = {
@@ -468,6 +472,8 @@ fun HomeScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        hasPromptedLocationService = true
+                        tandaiDialogLokasiDitanya(context)
                         LocationHelper.requestEnableLocationFromApp(
                             context = context,
                             onResolvable = { intentSender ->
@@ -491,15 +497,32 @@ fun HomeScreen(
             dismissButton = {
                 TextButton(
                     onClick = {
+                        showLocationServiceDialog = false
                         hasPromptedLocationService = true
-                        openLocationSettings(context)
+                        tandaiDialogLokasiDitanya(context)
+                        viewModel.refreshLocation()
                     }
                 ) {
-                    Text(stringResource(R.string.home_location_service_button))
+                    Text("Nanti")
                 }
             }
         )
     }
+}
+
+private const val PREFS_DIALOG_LOKASI = "aha_dialog_lokasi"
+private const val KEY_DIALOG_LOKASI_MS = "ditanya_ms"
+private const val JEDA_DIALOG_LOKASI_HARI = 3L
+
+/** Dialog layanan lokasi sudah ditanyakan dalam [JEDA_DIALOG_LOKASI_HARI] hari terakhir. */
+private fun dialogLokasiBaruDitanya(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+    val terakhir = context.getSharedPreferences(PREFS_DIALOG_LOKASI, Context.MODE_PRIVATE).getLong(KEY_DIALOG_LOKASI_MS, 0L)
+    return nowMs - terakhir < JEDA_DIALOG_LOKASI_HARI * 24 * 60 * 60_000L
+}
+
+private fun tandaiDialogLokasiDitanya(context: Context) {
+    context.getSharedPreferences(PREFS_DIALOG_LOKASI, Context.MODE_PRIVATE).edit()
+        .putLong(KEY_DIALOG_LOKASI_MS, System.currentTimeMillis()).apply()
 }
 
 private fun openLocationSettings(context: Context) {
@@ -855,6 +878,14 @@ fun HomeScreenContent(
                         onTertinggal = if (uiState.bisaTertinggal(sunnahHabit)) ({ onTandaiTertinggalSunnah(sunnahHabit) }) else null,
                         onBatalTertinggal = { onBatalkanTertinggalSunnah(sunnahHabit) }
                     )
+                }
+            }
+
+            // 1.3.0: balasan kecil untuk catatan pengguna; disembunyikan selama Mode Cuti.
+            val ringkasan = uiState.ringkasanMinggu
+            if (uiState.selectedMainCategory == CATEGORY_SHOLAT && ringkasan != null && !uiState.isHaidhMode) {
+                item(key = "ringkasan_minggu") {
+                    com.islami.Aha.ui.home.components.KartuRingkasanMinggu(ringkasan)
                 }
             }
 

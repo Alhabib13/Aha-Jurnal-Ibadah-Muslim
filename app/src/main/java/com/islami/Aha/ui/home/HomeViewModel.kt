@@ -369,6 +369,16 @@ class HomeViewModel @Inject constructor(
         super.onCleared()
     }
 
+    /** 1.3.0: kartu "Minggu ini" dari catatan sholat fardhu di HP (lihat [RingkasanMinggu]). */
+    private suspend fun perbaruiRingkasanMinggu() {
+        val hariIni = DateUtils.hariIni()
+        val (awal, akhir) = RingkasanMinggu.rentangBaca(hariIni)
+        val tanggal = appDatabase.habitCompletionDao().getRecordsBetween(awal.toString(), akhir.toString())
+            .filter { it.category == RingkasanMinggu.KATEGORI_FARDHU }
+            .mapNotNull { runCatching { java.time.LocalDate.parse(it.dateKey) }.getOrNull() }
+        _uiState.update { it.copy(ringkasanMinggu = RingkasanMinggu.hitung(tanggal, hariIni)) }
+    }
+
     private suspend fun syncTodayCompletionsToUiState() {
         val todayKey = DateUtils.getTodayKey()
         val todayRecords = appDatabase.habitCompletionDao().getRecordsForDate(todayKey)
@@ -482,8 +492,9 @@ class HomeViewModel @Inject constructor(
      */
     private suspend fun terapkanJadwalTanpaLokasi(): Boolean {
         // P2.1: tanpa lokasi & kota pilihan = jadwal perkiraan zona HP (lengkap, termasuk terbit), bukan jam bawaan.
-        val hasil = jadwalTersimpan.untukTanggalAtauPerkiraan(com.islami.Aha.util.DateUtils.hariIni())
-        terapkanJadwal(hasil.jadwal.keFardhuTimes())
+        val hariIni = com.islami.Aha.util.DateUtils.hariIni()
+        val hasil = jadwalTersimpan.untukTanggalAtauPerkiraan(hariIni)
+        terapkanJadwal(hasil.keFardhuTimesHp(hariIni))
         when (hasil.sumber) {
             com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.HITUNG_LOKAL -> markPrayerTimeComputedLocally()
             com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.PERKIRAAN -> markPrayerTimeUsingDefault()
@@ -496,6 +507,31 @@ class HomeViewModel @Inject constructor(
     private fun com.islami.Aha.data.jadwal.JadwalHari.keFardhuTimes() = PrayerTimeApiService.FardhuTimes(
         imsak = imsak, subuh = subuh, dzuhur = dzuhur, ashar = ashar, maghrib = maghrib, isya = isya, terbit = terbit
     )
+
+    /**
+     * Jam kartu, pengingat, dan teks Beranda selalu jam dinding HP. Jadwal tersimpan memakai zona lokasinya;
+     * bila berbeda (lokasi lama dari zona lain), jamnya dikonversi agar sama dengan kunci kartu dan
+     * notifikasi bertahap, dan pengguna diberi tahu bahwa lokasinya perlu diperbarui.
+     */
+    private fun com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Hasil.keFardhuTimesHp(
+        tanggal: java.time.LocalDate
+    ): PrayerTimeApiService.FardhuTimes = keFardhuTimesHp(jadwal, zona, tanggal)
+
+    private fun keFardhuTimesHp(
+        jadwal: com.islami.Aha.data.jadwal.JadwalHari,
+        zona: java.time.ZoneId,
+        tanggal: java.time.LocalDate
+    ): PrayerTimeApiService.FardhuTimes {
+        val zonaHp = java.time.ZoneId.systemDefault()
+        val hp = jadwal.keZona(zona, zonaHp, tanggal)
+        if (hp != jadwal) {
+            showSyncNotice(
+                "Lokasi tersimpan memakai zona waktu lain (${zona.id}). Jadwal ditampilkan dalam jam HP-mu; " +
+                    "nyalakan lokasi atau pilih kota agar jadwalnya sesuai tempatmu sekarang."
+            )
+        }
+        return hp.keFardhuTimes()
+    }
 
     private fun seedDataIfNeeded() {
         launchSafely("seedDataIfNeeded") {
@@ -662,6 +698,8 @@ class HomeViewModel @Inject constructor(
                         hijriDate = getHijriDateFormatted()
                     )
                 }
+                // Centang/batal centang mengubah daftar habit: ringkasan minggu ikut diperbarui.
+                runCatching { perbaruiRingkasanMinggu() }
                 // Recompute immediately when habits/times change so next-prayer info
                 // appears without waiting for the next periodic tick.
                 updateCurrentTimeAndPrayerInfo()
@@ -2040,7 +2078,7 @@ class HomeViewModel @Inject constructor(
         val hariIni = com.islami.Aha.util.DateUtils.hariIni()
         jadwalTersimpan.catatLokasi(latitude, longitude)
         val tersimpan = jadwalTersimpan.tersimpan(hariIni)
-        if (tersimpan != null) terapkanJadwal(tersimpan.jadwal.keFardhuTimes())
+        if (tersimpan != null) terapkanJadwal(tersimpan.keFardhuTimesHp(hariIni))
 
         when (
             val result = withContext(Dispatchers.IO) {
@@ -2050,15 +2088,17 @@ class HomeViewModel @Inject constructor(
             is PrayerTimeApiService.KalenderResult.Success -> {
                 jadwalTersimpan.simpanKalender(latitude, longitude, result.zona, PrayerTimeApiService.METHOD_ID, result.hari, hariIni)
                 val hari = result.hari.getValue(hariIni)
-                if (hari != tersimpan?.jadwal) terapkanJadwal(hari.keFardhuTimes())
                 markPrayerTimeSyncedFromApi()
                 clearSyncNotice()
+                if (hari != tersimpan?.jadwal || result.zona != tersimpan.zona) {
+                    terapkanJadwal(keFardhuTimesHp(hari, result.zona, hariIni))
+                }
             }
             is PrayerTimeApiService.KalenderResult.Failure -> {
                 if (tersimpan == null) {
                     val lokal = jadwalTersimpan.untukTanggal(hariIni)
                     if (lokal != null) {
-                        terapkanJadwal(lokal.jadwal.keFardhuTimes())
+                        terapkanJadwal(lokal.keFardhuTimesHp(hariIni))
                         markPrayerTimeComputedLocally()
                     }
                     showSyncNotice(result.userMessage)
