@@ -44,7 +44,7 @@ class NotificationReceiver : BroadcastReceiver() {
         const val EXTRA_IS_SNOOZE = "is_snooze"
         /** Hari ibadah pengingat ulang (yyyy-MM-dd); Isya yang ditunda lewat tengah malam tetap milik kemarin. */
         const val EXTRA_TANGGAL = "tanggal"
-        /** 1.3.1: tahap notifikasi sholat wajib ([TahapSholat.kode]); kosong = adzan harian. */
+        /** 1.3.0: tahap notifikasi sholat wajib ([TahapSholat.kode]); kosong = adzan harian. */
         const val EXTRA_TAHAP = "tahap"
         private const val DEFAULT_PREFIX = "default_"
     }
@@ -64,6 +64,7 @@ class NotificationReceiver : BroadcastReceiver() {
         val isSnooze = intent.getBooleanExtra(EXTRA_IS_SNOOZE, false)
         val tanggal = intent.getStringExtra(EXTRA_TANGGAL) ?: DateUtils.getTodayKey()
         val tahap = TahapSholat.dariKode(intent.getStringExtra(EXTRA_TAHAP))
+        if (tahap != TahapSholat.ADZAN) PengingatSholat.lupakan(context, habitId, tahap)
 
         debugLog("onReceive: habitId=$habitId, habitName=$habitName, hour=$hour, minute=$minute, snooze=$isSnooze")
 
@@ -242,7 +243,7 @@ class NotificationReceiver : BroadcastReceiver() {
     }
 
     /**
-     * 1.3.1, sholat wajib bertahap (opsi B, lihat [TahapSholat]). Semua tahap memakai id notifikasi
+     * 1.3.0, sholat wajib bertahap (opsi B, lihat [TahapSholat]). Semua tahap memakai id notifikasi
      * yang sama, jadi pertanyaan menggantikan notifikasi adzan, bukan menumpuk.
      */
     private suspend fun showSholatWajib(

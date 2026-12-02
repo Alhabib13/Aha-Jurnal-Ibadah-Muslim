@@ -245,7 +245,7 @@ class DefaultHabitCompletionRepository @Inject constructor(
     }
 
     /**
-     * 1.3.1: jendela waktu sholat wajib [habitId] pada [dateKey] untuk notifikasi bertahap;
+     * 1.3.0: jendela waktu sholat wajib [habitId] pada [dateKey] untuk notifikasi bertahap;
      * null bila bukan sholat wajib atau jadwal tidak tersedia.
      */
     suspend fun jendelaSholat(habitId: Int, dateKey: String): com.islami.Aha.data.jadwal.JendelaSholat.Rentang? {
@@ -255,7 +255,7 @@ class DefaultHabitCompletionRepository @Inject constructor(
     }
 
     /**
-     * 1.3.1: sholat ini sudah punya jawaban (dikerjakan, tertinggal, atau udzur), jadi pertanyaan
+     * 1.3.0: sholat ini sudah punya jawaban (dikerjakan, tertinggal, atau udzur), jadi pertanyaan
      * "Sudah sholat?" dari notifikasi tidak perlu dikirim.
      */
     suspend fun sudahDijawab(habitId: Int, dateKey: String): Boolean {

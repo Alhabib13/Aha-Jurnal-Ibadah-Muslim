@@ -137,7 +137,7 @@ fun HomeHabitItem(
     val emas = Color(0xFFF2C66D)
     val shape = RoundedCornerShape(16.dp)
     val context = LocalContext.current
-    // 1.3.1: kartu Tertinggal bisa langsung dicentang setelah dikonfirmasi (dulu chip harus dibatalkan dulu).
+    // 1.3.0: kartu Tertinggal bisa langsung dicentang setelah dikonfirmasi (dulu chip harus dibatalkan dulu).
     var konfirmasiSudah by remember { mutableStateOf(false) }
     if (konfirmasiSudah) {
         KonfirmasiUbahSudah(
@@ -324,7 +324,7 @@ internal fun AksiTertinggal(
 internal const val PESAN_MASIH_TERTINGGAL =
     "Masih ditandai Tertinggal. Ketuk tombol Tertinggal untuk membatalkannya dulu."
 
-/** 1.3.1: "Ubah jadi sudah?" saat lingkaran kartu yang ditandai Tertinggal diketuk. */
+/** 1.3.0: "Ubah jadi sudah?" saat lingkaran kartu yang ditandai Tertinggal diketuk. */
 @Composable
 internal fun KonfirmasiUbahSudah(nama: String, onYa: () -> Unit, onBatal: () -> Unit) {
     androidx.compose.material3.AlertDialog(

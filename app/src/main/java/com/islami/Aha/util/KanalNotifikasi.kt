@@ -39,9 +39,9 @@ object KanalNotifikasi {
     const val DZIKIR_TILAWAH = "dzikir_tilawah"
     const val MODE_CUTI = "mode_cuti"
     const val KONFIRMASI = "aha_konfirmasi"
-    /** 1.3.1: "Sudah sholat ...?" setelah adzan. Tanpa suara dan tanpa pop-up, hanya di panel. */
+    /** 1.3.0: "Sudah sholat ...?" setelah adzan. Tanpa suara dan tanpa pop-up, hanya di panel. */
     const val TANYA_SHOLAT = "aha_tanya_sholat"
-    /** 1.3.1: pengingat yang diminta pengguna ("Ingatkan 15 mnt" / "Belum"). Satu bunyi pendek. */
+    /** 1.3.0: pengingat yang diminta pengguna ("Ingatkan 15 mnt" / "Belum"). Satu bunyi pendek. */
     const val PENGINGAT_ULANG = "aha_pengingat_ulang"
 
     /** slug waktu sholat → ID channel ("subuh" → "sholat_wajib_subuh"). */

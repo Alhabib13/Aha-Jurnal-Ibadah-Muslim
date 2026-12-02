@@ -83,11 +83,14 @@ fun ResearchConsentContent(
                     "Apa yang dicatat",
                     "• Ibadah yang kamu catat (mis. sholat Subuh, dzikir pagi) dan statusnya: dikerjakan, " +
                         "tertinggal, atau udzur.\n" +
-                        "• Tanggal ibadah, jam kamu mencatat, zona waktu HP, dan cara mencatat (dari notifikasi " +
-                        "atau dengan membuka aplikasi).\n" +
+                        "• Tanggal ibadah, jam kamu mencatat, zona waktu HP, dan cara mencatat: dengan membuka " +
+                        "aplikasi, atau lewat notifikasi pengingat. Untuk sholat wajib, notifikasi bertanya \"Sudah " +
+                        "sholat?\" sekitar 25 menit setelah adzan; jawabanmu di notifikasi itu tercatat sebagai " +
+                        "\"dari notifikasi\".\n" +
                         "• Sholat wajib: cara sholat (sendiri, berjamaah di rumah, atau di masjid), kapan dikerjakan " +
                         "(tepat waktu, baru sempat mencatat, atau qadha), alasan bila tertinggal atau diqadha, dan " +
-                        "dzikir setelah sholat.\n" +
+                        "dzikir setelah sholat. Tombol \"Berjamaah\" di notifikasi memakai pilihan berjamaah " +
+                        "terakhirmu (di rumah atau di masjid); kamu bisa menggantinya di kartu sholat.\n" +
                         "• Berapa kali centang sholat wajib dibatalkan (untuk menilai ketelitian data).\n" +
                         "• Mode Cuti (perempuan): jam mulai halangan dan jam suci yang kamu isi, jawabanmu atas " +
                         "pertanyaan \"Sudah sempat sholat?\", dan sholat wajib (serta puasa Ramadan) yang dicatat " +
@@ -101,13 +104,14 @@ fun ResearchConsentContent(
                         "jaringan HP) yang dicatat; kab/kota bisa kamu pilih sendiri di Pengaturan › Privasi & Data.\n" +
                         "• Jenis akun (Google atau email), apakah izin lokasi dan notifikasi diberikan, dan merek HP " +
                         "(untuk mengukur keandalan pengingat per merek).\n" +
-                        "• Jenis build aplikasi (rilis atau uji coba) dan waktu kamu menyetujui penelitian."
+                        "• Jenis build aplikasi (rilis atau uji coba; data dari build uji coba tidak dipakai) dan " +
+                        "waktu kamu menyetujui penelitian."
                 )
                 Bagian(
                     "Apa yang tidak dicatat",
                     "• Titik lokasi (koordinat) dan alamatmu. Koordinat hanya dipakai di HP untuk jadwal sholat " +
                         "dan menentukan kabupaten/kota; tidak pernah dikirim.\n" +
-                        "• Nama dan email tidak disertakan dalam data penelitian.\n" +
+                        "• Nama, email, foto, dan kontak tidak disertakan dalam data penelitian.\n" +
                         "• Aktivitas di luar aplikasi Aha."
                 )
                 Bagian(
@@ -123,7 +127,8 @@ fun ResearchConsentContent(
                 )
                 Bagian(
                     "Hakmu",
-                    "• Berhenti ikut kapan saja di Pengaturan › Privasi & Data.\n" +
+                    "• Berhenti ikut kapan saja di Pengaturan › Privasi & Data. Sejak itu tidak ada catatan baru " +
+                        "yang dikirim; data yang sudah terkirim ditandai ditarik dan tidak dipakai dalam analisis.\n" +
                         "• Menghapus data penelitian yang sudah terkirim, tanpa menghapus akun.\n" +
                         "• Menghapus akun beserta seluruh datanya."
                 )

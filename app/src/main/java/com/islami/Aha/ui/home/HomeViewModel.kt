@@ -112,7 +112,7 @@ class HomeViewModel @Inject constructor(
             } else null
 
         /**
-         * 1.3.1: peserta yang setuju tetapi masih anonim. Banner "Tautkan akun" sudah selalu tampil,
+         * 1.3.0: peserta yang setuju tetapi masih anonim. Banner "Tautkan akun" sudah selalu tampil,
          * tetapi mudah terlewat; pop-up "Tautkan akun dulu" muncul sendiri paling banyak
          * [AJAKAN_TAUTKAN_MAKS] kali, berjarak [AJAKAN_TAUTKAN_JEDA_HARI] hari, dan tidak bersamaan
          * dengan pop-up "Lengkapi data" (yang juga punya tombol tautkan).
@@ -953,7 +953,7 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * 1.3.1: tombol notifikasi yang dijawab di aplikasi. "Tidak sempat" langsung dicatat "tidak"
+     * 1.3.0: tombol notifikasi yang dijawab di aplikasi. "Tidak sempat" langsung dicatat "tidak"
      * (dari_notifikasi) lalu alasannya ditanya; "Sudah" yang terlambat menanyakan "Kapan kamu sholat?".
      */
     private fun observePermintaanNotifikasi() {
@@ -1001,7 +1001,7 @@ class HomeViewModel @Inject constructor(
     private fun centangSholat(habit: Habit, jawabanTerlambat: String?, tanggalPaksa: String? = null) {
         viewModelScope.launch {
             // Q4: Tarawih 00.00-Subuh dicatat untuk malam sebelumnya (seperti Tahajud/Witir).
-            // 1.3.1: [tanggalPaksa] = hari ibadah dari notifikasi (mis. Isya kemarin), selalu mencentang.
+            // 1.3.0: [tanggalPaksa] = hari ibadah dari notifikasi (mis. Isya kemarin), selalu mencentang.
             val tanggal = tanggalPaksa ?: _uiState.value.tanggalDefault[habit.id] ?: DateUtils.getTodayKey()
             val willComplete = when {
                 tanggalPaksa != null -> !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)

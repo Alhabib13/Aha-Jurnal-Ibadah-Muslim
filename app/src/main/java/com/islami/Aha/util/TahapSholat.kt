@@ -3,7 +3,7 @@ package com.islami.Aha.util
 import com.islami.Aha.data.research.ResearchSchema
 
 /**
- * 1.3.1, notifikasi sholat wajib opsi B: pengguna ditanya SETELAH adzan, bukan saat adzan.
+ * 1.3.0, notifikasi sholat wajib opsi B: pengguna ditanya SETELAH adzan, bukan saat adzan.
  *
  * 1. [ADZAN]: "Waktunya Dzuhur · 11.20", tombol [Ingatkan 15 mnt]. Tidak ada tombol "Sudah",
  *    karena saat adzan pengguna belum sholat.

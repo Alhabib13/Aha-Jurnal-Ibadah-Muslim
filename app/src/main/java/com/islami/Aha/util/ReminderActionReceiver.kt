@@ -28,7 +28,7 @@ import java.util.Locale
 /**
  * Tombol di notifikasi pengingat, semuanya dengan sumber_pencatatan = dari_notifikasi.
  *
- * Sholat wajib (1.3.1, lihat [TahapSholat]): Ingatkan 15 mnt, Sendiri / Berjamaah (menulis
+ * Sholat wajib (1.3.0, lihat [TahapSholat]): Ingatkan 15 mnt, Sendiri / Berjamaah (menulis
  * "dikerjakan" beserta cara_sholat), Belum (menjadwalkan pengingat terakhir), dan Batalkan pada
  * konfirmasi "tercatat". "Tidak sempat" bukan siaran: tombolnya langsung membuka aplikasi
  * ([PermintaanNotifikasi]) agar alasannya ditanyakan.
@@ -299,7 +299,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
         } else {
             "Alhamdulillah, sudah tercatat"
         }
-        // 1.3.1: peserta anonim yang hanya mencatat dari notifikasi tetap diberi tahu, tanpa notifikasi tambahan.
+        // 1.3.0: peserta anonim yang hanya mencatat dari notifikasi tetap diberi tahu, tanpa notifikasi tambahan.
         val research = runCatching {
             EntryPointAccessors.fromApplication(context.applicationContext, ActionEntryPoint::class.java).researchLogRepository()
         }.getOrNull()

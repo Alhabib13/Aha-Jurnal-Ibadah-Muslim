@@ -615,7 +615,7 @@ fun HomeScreenContent(
                 )
             }
 
-            // 1.3.1: izin lokasi belum ada DAN jadwal masih perkiraan -> satu kartu dengan dua pilihan,
+            // 1.3.0: izin lokasi belum ada DAN jadwal masih perkiraan -> satu kartu dengan dua pilihan,
             // bukan dua banner bertumpuk yang mendorong kartu ibadah ke bawah.
             val gabungLokasiKota = showLocationPermissionBanner && !locationPermissionGranted &&
                 (uiState.tawarkanPilihKota || uiState.jadwalPerkiraan)

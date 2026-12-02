@@ -46,7 +46,7 @@ fun TawaranPilihKota(onPilih: () -> Unit, onLewati: () -> Unit) {
 }
 
 /**
- * 1.3.1: pengganti banner "Pilih kota" + "Izinkan lokasi" saat keduanya berlaku. [onLewati] null =
+ * 1.3.0: pengganti banner "Pilih kota" + "Izinkan lokasi" saat keduanya berlaku. [onLewati] null =
  * tawaran pilih kota sudah dilewati (kartu tetap ada selama izin lokasi belum diberikan).
  */
 @Composable
