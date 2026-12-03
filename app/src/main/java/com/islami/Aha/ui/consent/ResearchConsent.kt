@@ -143,9 +143,9 @@ fun ResearchConsentContent(
                     .padding(horizontal = 24.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Bantu penelitian Aha", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 34.sp)
+                Text("Sebelum kamu setuju", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 34.sp)
                 Text(
-                    "Aha dikembangkan untuk penelitian skripsi. Catatan ibadahmu bisa ikut membantu — kalau kamu setuju.",
+                    "Ini yang dicatat dan untuk apa. Catatanmu hanya dikirim kalau kamu menekan Setuju.",
                     fontSize = 15.sp,
                     lineHeight = 23.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -165,7 +165,7 @@ fun ResearchConsentContent(
                             "kabupaten/kota); jumlah centang yang dibatalkan; merek HP"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Poin(Icons.Rounded.Insights, "Untuk:", " penelitian skripsi agar pengingat lebih pas dengan kebiasaanmu")
+                    Poin(Icons.Rounded.Insights, "Untuk:", " penelitian skripsi Alhabib Husein Alaydrus (pengembang Aha) agar pengingat lebih pas dengan kebiasaanmu")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Poin(Icons.Rounded.Person, "Syarat:", " usia 18 tahun ke atas dan masuk dengan akun Google atau email")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

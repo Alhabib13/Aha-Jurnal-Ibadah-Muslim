@@ -21,6 +21,7 @@ import com.islami.Aha.ui.onboarding.PilihUsia
 import com.islami.Aha.util.GenderProfile
 import com.islami.Aha.util.UserPreferencesManager
 
+private const val LANGKAH_PEMBUKA = -1
 private const val LANGKAH_PROFIL = 0
 private const val LANGKAH_UMUR = 1
 private const val LANGKAH_DOMISILI = 2
@@ -31,7 +32,8 @@ private const val DOMISILI_KONFIRMASI = 1
 private const val DOMISILI_PILIH = 2
 
 /**
- * Alur "Ikut penelitian" (dari kartu / bottom sheet di Beranda): jenis kelamin bila belum diatur,
+ * Alur "Ikut penelitian" (dari kartu / bottom sheet di Beranda): layar pembuka (untuk apa, apa yang diminta,
+ * syarat akun), lalu jenis kelamin bila belum diatur,
  * umur & kesibukan, domisili, lalu layar persetujuan. Domisili: isian tersimpan / lokasi HP dikonfirmasi
  * ("Benar" / "Ubah"); tanpa itu (izin lokasi ditolak) langsung pilih provinsi lalu kab/kota. Pilihan
  * disimpan hanya bila pengguna menyetujui. Setuju tanpa akun Google/email -> dialog "Tautkan akun dulu"
@@ -40,15 +42,25 @@ private const val DOMISILI_PILIH = 2
  */
 @Composable
 fun AlurIkutPenelitian(viewModel: HomeViewModel, onTutup: () -> Unit, onOpenPrivacyPolicy: () -> Unit) {
-    val awal = if (UserPreferencesManager.gender.value == GenderProfile.UNSPECIFIED) LANGKAH_PROFIL else LANGKAH_UMUR
-    var langkah by rememberSaveable { mutableIntStateOf(awal) }
+    val perluGender = rememberSaveable { UserPreferencesManager.gender.value == GenderProfile.UNSPECIFIED }
+    val perluAkun = rememberSaveable { viewModel.perluAkunUntukPenelitian() }
+    var langkah by rememberSaveable { mutableIntStateOf(LANGKAH_PEMBUKA) }
+    val jumlahLangkah = if (perluGender) 4 else 3
     var tahapDomisili by rememberSaveable { mutableIntStateOf(DOMISILI_MEMBACA) }
     var dKab by rememberSaveable { mutableStateOf<String?>(null) }
     var dProv by rememberSaveable { mutableStateOf<String?>(null) }
     var dNegara by rememberSaveable { mutableStateOf<String?>(null) }
     var dSumber by rememberSaveable { mutableStateOf<String?>(null) }
     LayarPenuh(onTutup = onTutup) {
+        if (langkah != LANGKAH_PEMBUKA) {
+            PenandaLangkah(ke = langkah + (if (perluGender) 1 else 0), dari = jumlahLangkah)
+        }
         when (langkah) {
+            LANGKAH_PEMBUKA -> PembukaPenelitian(
+                perluAkun = perluAkun,
+                onMulai = { langkah = if (perluGender) LANGKAH_PROFIL else LANGKAH_UMUR },
+                onNanti = onTutup
+            )
             LANGKAH_PROFIL -> PilihProfil(
                 onSimpan = { gender ->
                     viewModel.simpanJenisKelamin(gender)

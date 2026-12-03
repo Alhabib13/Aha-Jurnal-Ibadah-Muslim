@@ -1292,6 +1292,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Alur Ikut penelitian: akun anonim perlu masuk Google/email agar catatan terkirim. */
+    fun perluAkunUntukPenelitian(): Boolean = !researchLogRepository.akunBolehIkutPenelitian()
+
     /**
      * Alur "Ikut penelitian", langkah umur & kesibukan (sebelum layar persetujuan).
      * @return false bila di bawah 18 tahun: alur berhenti, persetujuan tidak ditanyakan.
@@ -1372,6 +1375,7 @@ class HomeViewModel @Inject constructor(
                 // R2: sama dengan kenyataan unggahan (anonim di rilis); di debug anonim boleh mengunggah.
                 anonimBelumTerkirim = setuju == true && !researchLogRepository.akunBolehIkutPenelitian(),
                 ajakanPenelitian = ajakan,
+                ajakanPerluAkun = !researchLogRepository.akunBolehIkutPenelitian(),
                 tampilKartuIkut = ajakan == AjakanPenelitian.IKUT &&
                     hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),
                 ajakanSheet = it.ajakanSheet?.takeIf { s -> s == ajakan }

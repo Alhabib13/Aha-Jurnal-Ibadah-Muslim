@@ -352,6 +352,7 @@ fun HomeScreen(
         ) {
             com.islami.Aha.ui.home.components.AjakanPenelitianSheet(
                 jenis = ajakan,
+                perluAkun = uiState.ajakanPerluAkun,
                 onAksi = {
                     viewModel.tutupAjakanSheet()
                     if (ajakan == AjakanPenelitian.IKUT) onIkutPenelitian() else onLengkapiProfil()
@@ -696,7 +697,8 @@ fun HomeScreenContent(
             if (uiState.tampilKartuIkut) {
                 item {
                     com.islami.Aha.ui.home.components.AjakanPenelitianBanner(
-                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian
+                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian,
+                        perluAkun = uiState.ajakanPerluAkun
                     )
                 }
             }

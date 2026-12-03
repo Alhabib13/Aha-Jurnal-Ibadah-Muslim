@@ -116,6 +116,8 @@ data class HomeUiState(
     val ajakanPenelitian: AjakanPenelitian? = null,
     /** Kartu "Ikut penelitian" di Beranda (ajakan IKUT dan tidak sedang ditunda). */
     val tampilKartuIkut: Boolean = false,
+    /** Akun anonim: ajakan menyebut syarat akun Google/email sejak awal. */
+    val ajakanPerluAkun: Boolean = false,
     /** Bottom sheet ajakan, disiapkan setelah mencentang satu ibadah. */
     val ajakanSheet: AjakanPenelitian? = null,
     /** Paket 3: ikut penelitian tetapi belum berakun Google/email -> kartu "Tautkan akun". */
