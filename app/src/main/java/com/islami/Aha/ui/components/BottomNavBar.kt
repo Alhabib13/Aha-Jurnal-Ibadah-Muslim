@@ -90,7 +90,7 @@ fun AhaBottomNavBar(
                             item = item,
                             isSelected = currentRoute == item.route,
                             onClick = { onItemSelected(item.route) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).then(sasaranNav(item.route))
                         )
                     }
 
@@ -103,7 +103,7 @@ fun AhaBottomNavBar(
                             item = item,
                             isSelected = currentRoute == item.route,
                             onClick = { onItemSelected(item.route) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).then(sasaranNav(item.route))
                         )
                     }
                 }
@@ -116,6 +116,7 @@ fun AhaBottomNavBar(
                 .align(Alignment.TopCenter)
                 .offset(y = (-16).dp)
                 .size(56.dp)
+                .sasaranTur(TurAha.TAMBAH)
                 .shadow(elevation = 8.dp, shape = CircleShape)
                 .background(
                     brush = Brush.verticalGradient(
@@ -137,6 +138,13 @@ fun AhaBottomNavBar(
             )
         }
     }
+}
+
+/** 1.3.1: Statistik dan Notifikasi disorot tur Beranda. */
+private fun sasaranNav(route: String): Modifier = when (route) {
+    "statistic" -> Modifier.sasaranTur(TurAha.STATISTIK)
+    "notification" -> Modifier.sasaranTur(TurAha.NOTIFIKASI)
+    else -> Modifier
 }
 
 // ────────────────────────────────────────────────────────────────

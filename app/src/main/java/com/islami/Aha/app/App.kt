@@ -51,6 +51,7 @@ fun AhaApp() {
                 ScaffoldDefaults.contentWindowInsets
             }
 
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
             Scaffold(
                 contentWindowInsets = scaffoldInsets,
                 bottomBar = {
@@ -74,6 +75,12 @@ fun AhaApp() {
                     navController = navController,
                     modifier = Modifier.padding(innerPadding)
                 )
+            }
+            // 1.3.1: tur coach mark di atas seluruh layar Beranda (termasuk bilah bawah).
+            if (com.islami.Aha.ui.components.TurAha.aktif && currentRoute == Screen.Home.route) {
+                val gender by com.islami.Aha.util.UserPreferencesManager.gender.collectAsStateWithLifecycle()
+                com.islami.Aha.ui.components.LapisanTur(perempuan = gender == com.islami.Aha.util.GenderProfile.FEMALE)
+            }
             }
         }
     }

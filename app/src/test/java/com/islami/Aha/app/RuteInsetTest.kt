@@ -10,7 +10,7 @@ class RuteInsetTest {
     @Test
     fun `layar penuh dan onboarding mengurus inset sendiri`() {
         assertEquals(
-            setOf("onboarding", "ikut_penelitian", "lengkapi_profil", "panduan_pengingat", "tutorial", "pilih_domisili", "pilih_kota_jadwal"),
+            setOf("onboarding", "ikut_penelitian", "lengkapi_profil", "panduan_pengingat", "pilih_domisili", "pilih_kota_jadwal"),
             ruteInsetSendiri
         )
         // Layar dengan bilah bawah memakai inset Scaffold.

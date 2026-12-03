@@ -1,5 +1,8 @@
 package com.islami.Aha.ui.home.components
 
+import androidx.compose.foundation.layout.Box
+import com.islami.Aha.ui.components.TurAha
+import com.islami.Aha.ui.components.sasaranTur
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -91,7 +94,9 @@ fun HomeHeader(
                     )
                 }
                 if (genderProfile == GenderProfile.FEMALE) {
-                    TombolModeCuti(aktif = isHaidhMode, onToggle = { onToggleHaidhMode(!isHaidhMode) })
+                    Box(Modifier.sasaranTur(TurAha.MODE_CUTI)) {
+                        TombolModeCuti(aktif = isHaidhMode, onToggle = { onToggleHaidhMode(!isHaidhMode) })
+                    }
                 }
             }
 

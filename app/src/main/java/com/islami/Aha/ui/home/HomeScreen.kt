@@ -1,5 +1,8 @@
 package com.islami.Aha.ui.home
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.animateScrollBy
+import com.islami.Aha.ui.components.sasaranTur
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -365,7 +368,7 @@ fun HomeScreen(
         val aktivitas = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
         val ulasanSiap = uiState.mintaUlasan && uiState.ajakanSheet == null && uiState.pertanyaanSholat == null &&
             uiState.dialogModeCuti == null && uiState.pertanyaanCuti == null && !uiState.showKhatamDialog &&
-            !uiState.tampilTautkanAkun
+            !uiState.tampilTautkanAkun && !com.islami.Aha.ui.components.TurAha.aktif
         LaunchedEffect(ulasanSiap) {
             if (ulasanSiap && aktivitas != null) {
                 kotlinx.coroutines.delay(800)
@@ -619,6 +622,14 @@ fun HomeScreenContent(
             .background(MaterialTheme.colorScheme.background)
     ) {
         val daftarState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // 1.3.1: tur Beranda menggulir daftar agar bagian yang dijelaskan terlihat.
+        DisposableEffect(daftarState) {
+            com.islami.Aha.ui.components.TurAha.gulir = { geser ->
+                if (geser < -50_000f) daftarState.scrollToItem(0)
+                else daftarState.animateScrollBy(geser)
+            }
+            onDispose { com.islami.Aha.ui.components.TurAha.gulir = null }
+        }
         // Kepala hijau di bawah status bar: ikon putih selama kepala masih terlihat.
         com.islami.Aha.ui.theme.IkonStatusBarTerang(aktif = daftarState.firstVisibleItemIndex == 0)
         LazyColumn(
@@ -734,6 +745,7 @@ fun HomeScreenContent(
 
             // Category Cards
             item {
+                Box(Modifier.sasaranTur(com.islami.Aha.ui.components.TurAha.KATEGORI)) {
                 CategoryCardsRow(
                     selectedCategory = uiState.selectedMainCategory,
                     comingSoonCategories = uiState.comingSoonCategories,
@@ -741,6 +753,7 @@ fun HomeScreenContent(
                     getBadge = { uiState.getCategoryBadge(it) },
                     tampil = uiState::kategoriTampil
                 )
+                }
             }
 
             item { Spacer(modifier = Modifier.height(20.dp)) }
@@ -853,6 +866,7 @@ fun HomeScreenContent(
                 }
             } else {
                 // Seed habits (from Room DB)
+                val sasaranKartu = uiState.filteredHabits.firstOrNull { uiState.sholatWajib(it) }?.id
                 items(uiState.filteredHabits, key = { it.id }) { asliHabit ->
                     val habit = uiState.tampilanDefault(asliHabit)
                     HomeHabitItem(
@@ -861,7 +875,10 @@ fun HomeScreenContent(
                         onToggleReminder = { onToggleHabitReminder(habit) },
                         currentTime = uiState.currentTime,
                         jamDicatat = uiState.jamDicatat(habit),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).then(
+                            if (asliHabit.id == sasaranKartu) Modifier.sasaranTur(com.islami.Aha.ui.components.TurAha.KARTU_SHOLAT)
+                            else Modifier
+                        ),
                         tertinggal = uiState.tertinggal(habit),
                         onTertinggal = if (uiState.sholatWajib(habit)) ({ onTandaiTertinggal(habit) }) else null,
                         onBatalTertinggal = { onBatalkanTertinggal(habit) },

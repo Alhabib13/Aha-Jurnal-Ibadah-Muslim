@@ -385,4 +385,22 @@
     <string name="home_tutorial_step3">Pantau grafik perkembangan ibadahmu di menu Statistik.</string>
     <string name="widget_sedang_nama">Aha · Sholat hari ini</string>
     <string name="widget_sedang_deskripsi">Sholat berikutnya dan lima waktu hari ini. Ukurannya bisa diubah.</string>
+
+    <!-- 1.3.1: tur coach mark di Beranda -->
+    <string name="tur_penanda">PANDUAN · %1$d/%2$d</string>
+    <string name="tur_lewati">Lewati</string>
+    <string name="tur_lanjut">Lanjut</string>
+    <string name="tur_selesai">Mulai pakai Aha</string>
+    <string name="tur_mode_cuti_judul">Mode Cuti</string>
+    <string name="tur_mode_cuti_isi">Saat haid atau nifas, ketuk tombol ini. Sholat dicatat udzur, tidak terhitung tertinggal, dan pengingat sholat berhenti sementara.</string>
+    <string name="tur_kategori_judul">Pilih jenis ibadah</string>
+    <string name="tur_kategori_isi">Sholat, puasa, dzikir, dan tilawah ada di sini. Ketuk untuk berpindah.</string>
+    <string name="tur_kartu_judul">Centang setelah sholat</string>
+    <string name="tur_kartu_isi">Ketuk kartu ini setelah kamu sholat, lalu pilih Sendiri atau Berjamaah. Kartu terbuka saat waktunya masuk. Terlewat? Tekan \"Tandai tertinggal\" dan pilih alasannya.</string>
+    <string name="tur_tambah_judul">Tambah ibadah</string>
+    <string name="tur_tambah_isi">Tambahkan sholat sunnah, puasa sunnah, atau dzikir yang biasa kamu amalkan.</string>
+    <string name="tur_statistik_judul">Lihat perkembanganmu</string>
+    <string name="tur_statistik_isi">Kebiasaanmu dari minggu ke minggu ada di sini. Tanpa skor, pelan-pelan yang penting konsisten.</string>
+    <string name="tur_notifikasi_judul">Pengingat yang tenang</string>
+    <string name="tur_notifikasi_isi">Atur pengingat di sini. Saat adzan Aha mengingatkan, dan sekitar 25 menit kemudian bertanya \"Sudah sholat?\" tanpa suara. Jawab langsung dari notifikasi.</string>
 </resources>

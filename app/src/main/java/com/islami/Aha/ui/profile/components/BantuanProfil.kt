@@ -40,7 +40,7 @@ fun BantuanProfil(onBukaTutorial: () -> Unit, onBeriUlasan: () -> Unit) {
                 .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surface)
         ) {
-            BarisBantuan(Icons.Rounded.MenuBook, "Cara memakai Aha", "Lihat lagi panduan singkat", onBukaTutorial)
+            BarisBantuan(Icons.Rounded.MenuBook, "Cara memakai Aha", "Putar lagi panduan di Beranda", onBukaTutorial)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             BarisBantuan(Icons.Rounded.StarOutline, "Beri ulasan di Play Store", "Masukanmu membantu Aha berkembang", onBeriUlasan)
         }
