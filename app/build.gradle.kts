@@ -38,8 +38,8 @@ android {
         applicationId = "com.Islamic.Aha"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.3.1"
         val forceDebugAppCheck = providers
             .gradleProperty("FORCE_APPCHECK_DEBUG")
             .orNull
@@ -163,6 +163,7 @@ dependencies {
     // Hilt
     implementation("com.google.dagger:hilt-android:2.59.1")
     implementation(libs.firebase.crashlytics)
+    implementation(libs.play.review.ktx)
     ksp("com.google.dagger:hilt-compiler:2.59.1")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
 

@@ -56,6 +56,7 @@ import java.text.SimpleDateFormat
 import javax.inject.Inject
 import com.islami.Aha.util.UserPreferencesManager
 import com.islami.Aha.util.GenderProfile
+import com.islami.Aha.util.UlasanAha
 
 
 @HiltViewModel
@@ -1316,17 +1317,44 @@ class HomeViewModel @Inject constructor(
      * ajakan dan belum melewati batas (tampil di layar setelah pertanyaan sholat lain selesai).
      */
     private fun setelahMencentang() {
-        val jenis = _uiState.value.ajakanPenelitian ?: return
-        if (_uiState.value.ajakanSheet != null) return
+        if (siapkanAjakanSheet()) return
+        cekMintaUlasan()
+    }
+
+    /** true bila bottom sheet ajakan penelitian disiapkan (atau sudah ada) kali ini. */
+    private fun siapkanAjakanSheet(): Boolean {
+        val jenis = _uiState.value.ajakanPenelitian ?: return false
+        if (_uiState.value.ajakanSheet != null) return true
         val hariIni = java.time.LocalDate.now().toEpochDay()
         val jumlah = sharedPreferences.getInt(KEY_AJAKAN_SHEET_JUMLAH, 0)
-        if (!bolehTampilSheet(jumlah, sharedPreferences.getLong(KEY_AJAKAN_SHEET_DITUNDA, 0L), hariIni)) return
+        if (!bolehTampilSheet(jumlah, sharedPreferences.getLong(KEY_AJAKAN_SHEET_DITUNDA, 0L), hariIni)) return false
         // Dihitung saat disiapkan; apa pun jawabannya, sheet berikutnya paling cepat 3 hari lagi.
         sharedPreferences.edit()
             .putInt(KEY_AJAKAN_SHEET_JUMLAH, jumlah + 1)
             .putLong(KEY_AJAKAN_SHEET_DITUNDA, hariIni + AJAKAN_SHEET_TUNDA_HARI)
             .apply()
         _uiState.update { it.copy(ajakanSheet = jenis) }
+        return true
+    }
+
+    /** 1.3.1: ajakan ulasan Google Play sekali saja, setelah [UlasanAha.HARI_AKTIF_MIN] hari aktif. */
+    private fun cekMintaUlasan() {
+        if (_uiState.value.mintaUlasan || UlasanAha.sudahDiminta(context)) return
+        viewModelScope.launch {
+            val hariIni = java.time.LocalDate.now()
+            val hariAktif = appDatabase.habitCompletionDao()
+                .getRecordsBetween(hariIni.minusDays(UlasanAha.JENDELA_HARI).toString(), hariIni.toString())
+                .map { it.dateKey }.toSet().size
+            if (UlasanAha.perluMinta(UlasanAha.sudahDiminta(context), hariAktif)) {
+                _uiState.update { it.copy(mintaUlasan = true) }
+            }
+        }
+    }
+
+    /** Dipanggil HomeScreen setelah jendela ulasan dibuka (Google bisa saja tidak menampilkannya). */
+    fun ulasanDiminta() {
+        UlasanAha.tandaiDiminta(context)
+        _uiState.update { it.copy(mintaUlasan = false) }
     }
 
     fun tutupAjakanSheet() = _uiState.update { it.copy(ajakanSheet = null) }

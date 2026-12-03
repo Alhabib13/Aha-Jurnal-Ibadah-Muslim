@@ -120,6 +120,8 @@ data class HomeUiState(
     val ajakanPerluAkun: Boolean = false,
     /** Bottom sheet ajakan, disiapkan setelah mencentang satu ibadah. */
     val ajakanSheet: AjakanPenelitian? = null,
+    /** 1.3.1: buka jendela ulasan Google Play (sekali saja). */
+    val mintaUlasan: Boolean = false,
     /** Paket 3: ikut penelitian tetapi belum berakun Google/email -> kartu "Tautkan akun". */
     val perluTautkanAkun: Boolean = false,
     /** Paket 3: dialog sekali setelah menyetujui penelitian tanpa akun. */

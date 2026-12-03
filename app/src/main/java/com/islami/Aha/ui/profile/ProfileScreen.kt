@@ -88,7 +88,8 @@ import com.islami.Aha.ui.profile.components.*
 fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
     onNavigateToSettings: () -> Unit,
-    onNavigateToLogin: () -> Unit
+    onNavigateToLogin: () -> Unit,
+    onBukaTutorial: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,7 +125,9 @@ fun ProfileScreen(
         },
         onNavigateToSettings = onNavigateToSettings,
         onNavigateToLogin = onNavigateToLogin,
-        onEditProfileClick = { showEditProfileModal = true }
+        onEditProfileClick = { showEditProfileModal = true },
+        onBukaTutorial = onBukaTutorial,
+        onBeriUlasan = { com.islami.Aha.util.UlasanAha.bukaDiPlayStore(context) }
     )
 
     if (showEditProfileModal) {
@@ -164,7 +167,9 @@ fun ProfileScreenContent(
     onToastDismissed: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLogin: () -> Unit,
-    onEditProfileClick: () -> Unit = {}
+    onEditProfileClick: () -> Unit = {},
+    onBukaTutorial: () -> Unit = {},
+    onBeriUlasan: () -> Unit = {}
 ) {
     var lihatSemuaJejak by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -208,6 +213,13 @@ fun ProfileScreenContent(
                                 puasaSunnah = uiState.puasaCount,
                                 dzikir = uiState.dzikirCount,
                                 pengingat = uiState.reminderCount
+                            )
+                        }
+                        item { Spacer(modifier = Modifier.height(18.dp)) }
+                        item {
+                            com.islami.Aha.ui.profile.components.BantuanProfil(
+                                onBukaTutorial = onBukaTutorial,
+                                onBeriUlasan = onBeriUlasan
                             )
                         }
                     }

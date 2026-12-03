@@ -24,6 +24,7 @@ import com.islami.Aha.ui.home.HomeScreen
 import com.islami.Aha.ui.home.LengkapiProfilLayar
 import com.islami.Aha.ui.notification.NotificationScreen
 import com.islami.Aha.ui.onboarding.PanduanPengingatLayar
+import com.islami.Aha.ui.onboarding.TutorialLayar
 import com.islami.Aha.ui.profile.ProfileScreen
 import com.islami.Aha.ui.settings.LegalDocumentActivity
 import com.islami.Aha.ui.settings.SettingsScreen
@@ -54,6 +55,8 @@ sealed class Screen(val route: String) {
     object IkutPenelitian : Screen("ikut_penelitian")
     object LengkapiProfil : Screen("lengkapi_profil")
     object PanduanPengingat : Screen("panduan_pengingat")
+    /** 1.3.1: cara memakai Aha. */
+    object Tutorial : Screen("tutorial")
     object PilihDomisili : Screen("pilih_domisili")
     /** P2.1: kota untuk jadwal sholat (tanpa lokasi); disimpan di HP saja. */
     object PilihKotaJadwal : Screen("pilih_kota_jadwal")
@@ -65,6 +68,7 @@ val ruteInsetSendiri: Set<String> = setOf(
     Screen.IkutPenelitian.route,
     Screen.LengkapiProfil.route,
     Screen.PanduanPengingat.route,
+    Screen.Tutorial.route,
     Screen.PilihDomisili.route,
     Screen.PilihKotaJadwal.route
 )
@@ -173,6 +177,14 @@ fun AhaNavHost(
         }
 
         composable(Screen.Home.route) { backStackEntry ->
+            val konteksBeranda = LocalContext.current
+            // 1.3.1: tutorial sekali saja (pengguna baru setelah onboarding, pengguna lama setelah update).
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (com.islami.Aha.ui.onboarding.TutorialAha.perluTampil(konteksBeranda)) {
+                    com.islami.Aha.ui.onboarding.TutorialAha.tandaiDilihat(konteksBeranda)
+                    bukaLayar(navController, Screen.Tutorial)
+                }
+            }
             val snackbarMessage by backStackEntry.savedStateHandle
                 .getStateFlow<String?>(TRANSIENT_SNACKBAR_KEY, null)
                 .collectAsStateWithLifecycle()
@@ -266,6 +278,7 @@ fun AhaNavHost(
         composable(Screen.Profile.route) {
             ProfileScreen(
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                onBukaTutorial = { bukaLayar(navController, Screen.Tutorial) },
                 onNavigateToLogin = { navController.navigate(Screen.Login.route) }
             )
         }
@@ -290,6 +303,17 @@ fun AhaNavHost(
             val tutup = { tutupLayar(navController, Screen.PanduanPengingat) }
             LayarPenuh(onTutup = tutup) {
                 PanduanPengingatLayar(labelLanjut = "Selesai", onLanjut = tutup)
+            }
+        }
+
+        composable(Screen.Tutorial.route) {
+            val tutup = { tutupLayar(navController, Screen.Tutorial) }
+            LayarPenuh(onTutup = tutup) {
+                TutorialLayar(
+                    perempuan = com.islami.Aha.util.UserPreferencesManager.gender.value ==
+                        com.islami.Aha.util.GenderProfile.FEMALE,
+                    onSelesai = tutup
+                )
             }
         }
 

@@ -361,6 +361,19 @@ fun HomeScreen(
             )
         }
 
+        // 1.3.1: jendela ulasan resmi Google Play, sekali saja, saat tidak ada dialog lain.
+        val aktivitas = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+        val ulasanSiap = uiState.mintaUlasan && uiState.ajakanSheet == null && uiState.pertanyaanSholat == null &&
+            uiState.dialogModeCuti == null && uiState.pertanyaanCuti == null && !uiState.showKhatamDialog &&
+            !uiState.tampilTautkanAkun
+        LaunchedEffect(ulasanSiap) {
+            if (ulasanSiap && aktivitas != null) {
+                kotlinx.coroutines.delay(800)
+                com.islami.Aha.util.UlasanAha.luncurkan(aktivitas)
+                viewModel.ulasanDiminta()
+            }
+        }
+
         if (uiState.tampilTautkanAkun) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = viewModel::tutupTautkanAkun,
