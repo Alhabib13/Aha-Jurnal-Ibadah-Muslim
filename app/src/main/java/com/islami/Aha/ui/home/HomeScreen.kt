@@ -130,7 +130,12 @@ fun HomeScreen(
     var showLocationPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var showLocationServiceDialog by rememberSaveable { mutableStateOf(false) }
     var hasPromptedLocationPermission by rememberSaveable { mutableStateOf(false) }
-    var hasPromptedLocationService by rememberSaveable { mutableStateOf(false) }
+    // 1.3.0: dialog "Aktifkan Layanan Lokasi" muncul sendiri paling banyak sekali per JEDA_DIALOG_LOKASI_HARI
+    // (dulu setiap Beranda dibuka, dan muncul lagi setelah pop-up Google ditolak). Ketuk chip lokasi
+    // tetap membukanya kapan saja.
+    var hasPromptedLocationService by rememberSaveable {
+        mutableStateOf(dialogLokasiBaruDitanya(context))
+    }
     var hasAutoRequestedLocationPermission by rememberSaveable { mutableStateOf(false) }
 
     var backPressedTime by remember { mutableLongStateOf(0L) }
@@ -147,13 +152,11 @@ fun HomeScreen(
     val locationSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) {
-        if (LocationHelper.isLocationEnabled(context)) {
-            showLocationServiceDialog = false
-            viewModel.refreshLocation(force = true)
-        } else {
-            // Keep app usable with last known location fallback.
-            viewModel.refreshLocation(force = true)
-        }
+        showLocationServiceDialog = false
+        hasPromptedLocationService = true
+        tandaiDialogLokasiDitanya(context)
+        // Ditolak: tetap pakai lokasi terakhir / kota pilihan.
+        viewModel.refreshLocation(force = true)
     }
 
     val locationPermission = rememberLocationPermissionState(
@@ -349,6 +352,7 @@ fun HomeScreen(
         ) {
             com.islami.Aha.ui.home.components.AjakanPenelitianSheet(
                 jenis = ajakan,
+                perluAkun = uiState.ajakanPerluAkun,
                 onAksi = {
                     viewModel.tutupAjakanSheet()
                     if (ajakan == AjakanPenelitian.IKUT) onIkutPenelitian() else onLengkapiProfil()
@@ -360,11 +364,12 @@ fun HomeScreen(
         if (uiState.tampilTautkanAkun) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = viewModel::tutupTautkanAkun,
-                title = { Text("Tautkan akun dulu") },
+                title = { Text("Catatanmu belum terkirim") },
                 text = {
                     Text(
-                        "Ikut penelitian hanya untuk akun Google atau email. Catatanmu tetap tersimpan di HP " +
-                            "dan baru dikirim setelah akun ditautkan."
+                        "Sejak versi 1.3.0, catatan penelitian hanya dikirim dari akun Google atau email. " +
+                            "Catatanmu aman di HP dan langsung terkirim setelah akun ditautkan. " +
+                            "Riwayatmu tidak hilang."
                     )
                 },
                 confirmButton = {
@@ -450,6 +455,7 @@ fun HomeScreen(
             onDismissRequest = {
                 showLocationServiceDialog = false
                 hasPromptedLocationService = true
+                tandaiDialogLokasiDitanya(context)
                 viewModel.refreshLocation()
             },
             title = {
@@ -467,6 +473,8 @@ fun HomeScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        hasPromptedLocationService = true
+                        tandaiDialogLokasiDitanya(context)
                         LocationHelper.requestEnableLocationFromApp(
                             context = context,
                             onResolvable = { intentSender ->
@@ -490,15 +498,32 @@ fun HomeScreen(
             dismissButton = {
                 TextButton(
                     onClick = {
+                        showLocationServiceDialog = false
                         hasPromptedLocationService = true
-                        openLocationSettings(context)
+                        tandaiDialogLokasiDitanya(context)
+                        viewModel.refreshLocation()
                     }
                 ) {
-                    Text(stringResource(R.string.home_location_service_button))
+                    Text("Nanti")
                 }
             }
         )
     }
+}
+
+private const val PREFS_DIALOG_LOKASI = "aha_dialog_lokasi"
+private const val KEY_DIALOG_LOKASI_MS = "ditanya_ms"
+private const val JEDA_DIALOG_LOKASI_HARI = 3L
+
+/** Dialog layanan lokasi sudah ditanyakan dalam [JEDA_DIALOG_LOKASI_HARI] hari terakhir. */
+private fun dialogLokasiBaruDitanya(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+    val terakhir = context.getSharedPreferences(PREFS_DIALOG_LOKASI, Context.MODE_PRIVATE).getLong(KEY_DIALOG_LOKASI_MS, 0L)
+    return nowMs - terakhir < JEDA_DIALOG_LOKASI_HARI * 24 * 60 * 60_000L
+}
+
+private fun tandaiDialogLokasiDitanya(context: Context) {
+    context.getSharedPreferences(PREFS_DIALOG_LOKASI, Context.MODE_PRIVATE).edit()
+        .putLong(KEY_DIALOG_LOKASI_MS, System.currentTimeMillis()).apply()
 }
 
 private fun openLocationSettings(context: Context) {
@@ -614,6 +639,19 @@ fun HomeScreenContent(
                 )
             }
 
+            // 1.3.0: izin lokasi belum ada DAN jadwal masih perkiraan -> satu kartu dengan dua pilihan,
+            // bukan dua banner bertumpuk yang mendorong kartu ibadah ke bawah.
+            val gabungLokasiKota = showLocationPermissionBanner && !locationPermissionGranted &&
+                (uiState.tawarkanPilihKota || uiState.jadwalPerkiraan)
+            if (gabungLokasiKota) {
+                item(key = "lokasi_atau_kota") {
+                    com.islami.Aha.ui.home.components.BannerLokasiAtauKota(
+                        onIzinkanLokasi = onRequestLocationPermission,
+                        onPilihKota = onPilihKotaJadwal,
+                        onLewati = if (uiState.tawarkanPilihKota) onLewatiPilihKota else null
+                    )
+                }
+            } else
             // P2.1: tanpa lokasi & kota: tawarkan pilih kota sekali; selama jadwal perkiraan, banner kecil.
             if (uiState.tawarkanPilihKota) {
                 item(key = "pilih_kota_jadwal") {
@@ -626,7 +664,7 @@ fun HomeScreenContent(
             }
 
             // Permission banners
-            if (showLocationPermissionBanner && !locationPermissionGranted) {
+            if (showLocationPermissionBanner && !locationPermissionGranted && !gabungLokasiKota) {
                 item {
                     PermissionBanner(
                         icon = Icons.Filled.LocationOn,
@@ -659,7 +697,8 @@ fun HomeScreenContent(
             if (uiState.tampilKartuIkut) {
                 item {
                     com.islami.Aha.ui.home.components.AjakanPenelitianBanner(
-                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian
+                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian,
+                        perluAkun = uiState.ajakanPerluAkun
                     )
                 }
             }
@@ -841,6 +880,14 @@ fun HomeScreenContent(
                         onTertinggal = if (uiState.bisaTertinggal(sunnahHabit)) ({ onTandaiTertinggalSunnah(sunnahHabit) }) else null,
                         onBatalTertinggal = { onBatalkanTertinggalSunnah(sunnahHabit) }
                     )
+                }
+            }
+
+            // 1.3.0: balasan kecil untuk catatan pengguna; disembunyikan selama Mode Cuti.
+            val ringkasan = uiState.ringkasanMinggu
+            if (uiState.selectedMainCategory == CATEGORY_SHOLAT && ringkasan != null && !uiState.isHaidhMode) {
+                item(key = "ringkasan_minggu") {
+                    com.islami.Aha.ui.home.components.KartuRingkasanMinggu(ringkasan)
                 }
             }
 

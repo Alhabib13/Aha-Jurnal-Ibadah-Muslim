@@ -88,6 +88,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
                             )
                         }
                     }
+                    // 1.3.0: pertanyaan "Sudah sholat?" / pengingat terakhir yang belum berbunyi.
+                    PengingatSholat.pulihkan(context)
                 }.onFailure { e ->
                     Log.e("BootCompletedReceiver", "Failed to restore alarms", e)
                     com.islami.Aha.util.logCrashlyticsSafe(e)

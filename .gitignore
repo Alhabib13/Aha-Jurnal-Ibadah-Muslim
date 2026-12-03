@@ -55,3 +55,4 @@ ekspor/
 
 # AAB/APK rilis hasil build lokal (tidak di-commit)
 app/release/*.aab
+__pycache__/

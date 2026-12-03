@@ -137,6 +137,15 @@ fun HomeHabitItem(
     val emas = Color(0xFFF2C66D)
     val shape = RoundedCornerShape(16.dp)
     val context = LocalContext.current
+    // 1.3.0: kartu Tertinggal bisa langsung dicentang setelah dikonfirmasi (dulu chip harus dibatalkan dulu).
+    var konfirmasiSudah by remember { mutableStateOf(false) }
+    if (konfirmasiSudah) {
+        KonfirmasiUbahSudah(
+            nama = habit.name.removePrefix("Sholat ").ifBlank { habit.name },
+            onYa = { konfirmasiSudah = false; onCheckedChange(true) },
+            onBatal = { konfirmasiSudah = false }
+        )
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -152,7 +161,7 @@ fun HomeHabitItem(
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
                     terkunci -> peringatkanBelumMasuk(context, habit, terbukaPukul)
-                    tertinggal -> peringatkanTertinggal(context)
+                    tertinggal -> konfirmasiSudah = true
                     else -> onCheckedChange(!habit.isCompleted)
                 }
             }
@@ -315,6 +324,18 @@ internal fun AksiTertinggal(
 internal const val PESAN_MASIH_TERTINGGAL =
     "Masih ditandai Tertinggal. Ketuk tombol Tertinggal untuk membatalkannya dulu."
 
+/** 1.3.0: "Ubah jadi sudah?" saat lingkaran kartu yang ditandai Tertinggal diketuk. */
+@Composable
+internal fun KonfirmasiUbahSudah(nama: String, onYa: () -> Unit, onBatal: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onBatal,
+        title = { Text("Ubah jadi sudah?") },
+        text = { Text("$nama sedang ditandai tertinggal. Ubah jadi sudah dikerjakan?") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onYa) { Text("Ya, sudah") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onBatal) { Text("Batal") } }
+    )
+}
+
 internal fun peringatkanTertinggal(context: android.content.Context) {
     android.widget.Toast.makeText(context, PESAN_MASIH_TERTINGGAL, android.widget.Toast.LENGTH_SHORT).show()
 }
@@ -364,13 +385,18 @@ internal fun IsiLingkaran(selesai: Boolean, tertinggal: Boolean, ukuran: Dp, war
 @Composable
 private fun TombolTertinggal(aktif: Boolean, onTandai: () -> Unit, onBatal: () -> Unit) {
     val keterangan = if (aktif) "Ditandai tertinggal. Ketuk lagi untuk membatalkan." else "Belum ditandai"
-    val warnaTeks = if (aktif) MerahTertinggal.teks() else MaterialTheme.colorScheme.primary
+    // 1.3.0: belum aktif = tombol netral bergaris "Tandai tertinggal" (dulu teks hijau "Tertinggal" yang
+    // terbaca seperti status/selesai). Aktif = pil merah "Tertinggal" dengan silang.
+    val warnaTeks = if (aktif) MerahTertinggal.teks() else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .height(30.dp)
             .clip(CircleShape)
-            .then(if (aktif) Modifier.background(MerahTertinggal.copy(alpha = 0.16f)) else Modifier)
+            .then(
+                if (aktif) Modifier.background(MerahTertinggal.copy(alpha = 0.16f))
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            )
             .toggleable(value = aktif, role = Role.Switch) { if (aktif) onBatal() else onTandai() }
             .semantics { stateDescription = keterangan }
             .padding(horizontal = 10.dp)
@@ -379,7 +405,7 @@ private fun TombolTertinggal(aktif: Boolean, onTandai: () -> Unit, onBatal: () -
             Icon(Icons.Default.Close, contentDescription = null, tint = warnaTeks, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text("Tertinggal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warnaTeks)
+        Text(if (aktif) "Tertinggal" else "Tandai tertinggal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warnaTeks)
     }
 }
 

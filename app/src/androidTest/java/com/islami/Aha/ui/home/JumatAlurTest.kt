@@ -164,7 +164,7 @@ class JumatAlurTest {
         val kartuJumat = state.copy(allHabits = state.allHabits.filter { it.id == dzuhurId })
         render(kartuJumat, aksi)
         compose.onNodeWithText("Jumat").assertExists()
-        compose.onNodeWithText("Tertinggal").performClick()
+        compose.onNodeWithText("Tandai tertinggal").performClick()
         compose.waitForIdle()
         assertEquals(listOf("tertinggal:$dzuhurId"), aksi)
         // Seperti HomeViewModel.tandaiTertinggal.

@@ -39,6 +39,10 @@ object KanalNotifikasi {
     const val DZIKIR_TILAWAH = "dzikir_tilawah"
     const val MODE_CUTI = "mode_cuti"
     const val KONFIRMASI = "aha_konfirmasi"
+    /** 1.3.0: "Sudah sholat ...?" setelah adzan. Tanpa suara dan tanpa pop-up, hanya di panel. */
+    const val TANYA_SHOLAT = "aha_tanya_sholat"
+    /** 1.3.0: pengingat yang diminta pengguna ("Ingatkan 15 mnt" / "Belum"). Satu bunyi pendek. */
+    const val PENGINGAT_ULANG = "aha_pengingat_ulang"
 
     /** slug waktu sholat → ID channel ("subuh" → "sholat_wajib_subuh"). */
     fun sholatWajib(slug: String) = "sholat_wajib_$slug"
@@ -47,7 +51,7 @@ object KanalNotifikasi {
 
     /** Semua ID channel milik versi ini; channel lain milik Aha dianggap peninggalan versi lama. */
     val SEMUA: Set<String> = WAKTU_SHOLAT.map(::sholatWajib).toSet() +
-        setOf(SHOLAT_SUNNAH, PUASA_SUNNAH, SAHUR, DZIKIR_TILAWAH, MODE_CUTI, KONFIRMASI)
+        setOf(SHOLAT_SUNNAH, PUASA_SUNNAH, SAHUR, DZIKIR_TILAWAH, MODE_CUTI, KONFIRMASI, TANYA_SHOLAT, PENGINGAT_ULANG)
 
     enum class Jenis { SHOLAT_WAJIB, SHOLAT_SUNNAH, PUASA_SUNNAH, SAHUR, DZIKIR_TILAWAH, MODE_CUTI }
 
@@ -122,7 +126,7 @@ object KanalNotifikasi {
             val waktuLamaMati = lama.any { it.id.startsWith("sholat_${slug}_v") && it.importance == NotificationManager.IMPORTANCE_NONE }
             nm.createNotificationChannel(
                 NotificationChannel(id, SuaraSholat.WAKTU[slug] ?: slug, if (waktuLamaMati) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Pengingat sholat ${SuaraSholat.WAKTU[slug]} dengan tombol Sudah / Nanti / Tertinggal"
+                    description = "Adzan ${SuaraSholat.WAKTU[slug]} dengan tombol Ingatkan 15 mnt"
                     group = GRUP_SHOLAT_WAJIB
                     // Jalur volume ALARM: adzan tetap berbunyi walau notifikasi dibisukan / HP senyap.
                     setSound(suaraSholat(context, slug), atributAlarm(musik = true))
@@ -151,6 +155,14 @@ object KanalNotifikasi {
         buatBila(nm, MODE_CUTI, "Mode Cuti", "Pengingat untuk mengakhiri Mode Cuti",
             NotificationManager.IMPORTANCE_DEFAULT,
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), atributNotifikasi(), getar)
+
+        buatBila(nm, TANYA_SHOLAT, "Pertanyaan setelah sholat",
+            "Pertanyaan \"Sudah sholat?\" sekitar 25 menit setelah adzan. Tanpa suara.",
+            NotificationManager.IMPORTANCE_LOW, null, atributNotifikasi(), getar = false)
+        buatBila(nm, PENGINGAT_ULANG, "Pengingat yang kamu minta",
+            "Muncul hanya bila kamu menekan \"Ingatkan 15 mnt\" atau \"Belum\"",
+            NotificationManager.IMPORTANCE_DEFAULT,
+            if (umumSenyap) null else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), atributNotifikasi(), getar)
 
         // Bersih-bersih: channel & grup versi lama (sesudah setelannya diteruskan di atas).
         lama.forEach { nm.deleteNotificationChannel(it.id) }

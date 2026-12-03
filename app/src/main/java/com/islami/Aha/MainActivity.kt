@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Dibuka dari badan notifikasi pengingat (bukan saat dibuat ulang karena rotasi).
-        if (savedInstanceState == null) NotifikasiSesi.dariIntent(intent)
+        if (savedInstanceState == null) bacaIntentNotifikasi(intent)
 
         enableEdgeToEdge()
 
@@ -59,6 +59,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        bacaIntentNotifikasi(intent)
+    }
+
+    /**
+     * Extra dari notifikasi (tombol "Tidak sempat", ketuk badan notifikasi). Dibuka ulang dari Recents,
+     * Android mengirim intent awal task yang sama lagi: diabaikan agar pertanyaan alasan dan penanda
+     * dari_notifikasi_dibuka tidak terulang.
+     */
+    private fun bacaIntentNotifikasi(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // Urutan penting: permintaan dibaca sebelum NotifikasiSesi membuang extra-nya.
+        com.islami.Aha.util.PermintaanNotifikasi.dariIntent(this, intent)
         NotifikasiSesi.dariIntent(intent)
     }
 }

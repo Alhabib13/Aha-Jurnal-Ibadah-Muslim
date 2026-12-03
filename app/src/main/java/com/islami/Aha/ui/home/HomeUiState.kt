@@ -43,9 +43,10 @@ data class IqroProgressUi(val jilid: Int, val halaman: Int, val tanggal: String,
 sealed class PertanyaanSholat {
     abstract val habit: Habit
     /** Dicentang setelah waktunya habis: "Kapan kamu sholat ...?". */
-    data class Terlambat(override val habit: Habit) : PertanyaanSholat()
+    data class Terlambat(override val habit: Habit, val tanggal: String? = null) : PertanyaanSholat()
     /** Sesudah Tertinggal atau sesudah memilih qadha: alasan. */
-    data class Alasan(override val habit: Habit) : PertanyaanSholat()
+    data class Alasan(override val habit: Habit, val tanggal: String? = null) : PertanyaanSholat()
+    // tanggal: hari ibadah bila bukan hari ini (mis. Isya kemarin yang ditanya dari notifikasi setelah tengah malam).
 }
 
 /** Paket 2: dialog jam saat menyalakan / mematikan Mode Cuti. */
@@ -115,6 +116,8 @@ data class HomeUiState(
     val ajakanPenelitian: AjakanPenelitian? = null,
     /** Kartu "Ikut penelitian" di Beranda (ajakan IKUT dan tidak sedang ditunda). */
     val tampilKartuIkut: Boolean = false,
+    /** Akun anonim: ajakan menyebut syarat akun Google/email sejak awal. */
+    val ajakanPerluAkun: Boolean = false,
     /** Bottom sheet ajakan, disiapkan setelah mencentang satu ibadah. */
     val ajakanSheet: AjakanPenelitian? = null,
     /** Paket 3: ikut penelitian tetapi belum berakun Google/email -> kartu "Tautkan akun". */
@@ -186,6 +189,8 @@ data class HomeUiState(
     // ---- P1: kunci kartu sesuai waktu ----
     /** Kunci kartu -> saat jendelanya terbuka (epoch ms). Kunci: "default_<id>", "sunnah_<id>", "dzikir_<id>". */
     val kunciKartu: Map<String, Long> = emptyMap(),
+    /** 1.3.0: kartu "Minggu ini" (null = belum ada catatan untuk diringkas). */
+    val ringkasanMinggu: RingkasanMinggu? = null,
     /** Habit sunnah yang tanggal pencatatannya bukan hari ini (tahajud/witir sebelum Subuh): id -> tanggal. */
     val tanggalSunnah: Map<String, String> = emptyMap(),
     /** P2.1: jadwal hari ini perkiraan dari zona waktu HP (tanpa lokasi & kota): tampilkan banner. */

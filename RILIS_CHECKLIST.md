@@ -3,21 +3,44 @@
 Urutan aman dari branch pembaruan sampai produksi. Setiap langkah dijalankan pemilik proyek sendiri.
 Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut ke langkah berikutnya.
 
-**Branch sumber rilis: `rilis/1.3.0`** (versionCode 5, versionName 1.3.0). Branch ini memuat semua branch
-pembaruan sebelumnya dalam satu garis: `pembaruan/paket-1` → … → `domisili-penelitian` → `kunci-waktu-ibadah` →
-`siap-pengumpulan` → `uji-rilis` → `rilis/1.3.0`.
+**Branch sumber rilis: `rilis/1.3.1`** (nama lama; isinya tetap **versionCode 5, versionName 1.3.0**). Branch ini
+melanjutkan `rilis/1.3.0` (sudah di-merge ke `main` di 8535a2d) dengan perbaikan sebelum unggahan pertama:
+notifikasi sholat wajib bertahap, ajakan tautkan akun, kartu Tertinggal bisa dicentang, banner lokasi/kota digabung.
+**1.3.0 belum pernah diunggah ke Play Console**, jadi versionCode 5 masih bebas dipakai (cek sekali lagi di
+Play Console › App bundle explorer sebelum unggah).
 
-## Keputusan rilis 1.3.0 (28 Nov 2026): yang dilewati
+## Isi 1.3.0 yang berubah sejak catatan 28 Nov
 
-Rilis 1.3.0 dipercepat karena waktu. Yang **dilewati** (risikonya diterima pemilik proyek):
+- Notifikasi sholat wajib: adzan tanpa tombol "Sudah" → 25 menit kemudian "Sudah sholat X?" tanpa suara
+  [Sendiri][Berjamaah][Belum] → hanya bila "Belum": pengingat terakhir 30 menit sebelum habis
+  [Sendiri][Berjamaah][Tidak sempat]. Notifikasi hilang saat waktunya habis. Lihat `util/TahapSholat.kt`.
+- Akibat untuk data: `sumber_pencatatan = dari_notifikasi` pada 1.3.0 berarti "dijawab sesudah sholat", bukan
+  "ditekan saat adzan" seperti 1.2.0. Tulis di metodologi; jangan gabungkan proporsi notifikasi 1.2.0 dan 1.3.0.
+- Alarm pertanyaan dipulihkan setelah HP restart; intent "Tidak sempat" hanya diterima dari notifikasi Aha (token).
+- Skrip ekspor (keputusan PM 2 Des): `rata_selisih_*` dan `proporsi_masjid` hanya dari catatan `buka_aplikasi`;
+  kolom baru `jumlah_catatan_selisih`; aturan dan definisi `dari_notifikasi` tertulis di lembar Keterangan.
+- Teks persetujuan penelitian disamakan dengan kebijakan privasi 1.3.0 (notifikasi "Sudah sholat?", tombol
+  Berjamaah, efek berhenti ikut, data build uji, foto/kontak).
+- Kartu "Minggu ini" di Beranda (jumlah sholat fardhu dikerjakan vs hari yang sama minggu lalu) **tetap tampil**
+  sejak awal periode utama (keputusan 3 Des). Tulis di metodologi sebagai bagian kondisi aplikasi (umpan balik
+  mingguan non-judgmental); jangan diubah atau disembunyikan selama 14 Des–10 Jan.
+- Kebijakan privasi `docs/privacy-policy.html` (3 Des) disamakan dengan teks persetujuan: notifikasi "Sudah
+  sholat?" dan tombol Berjamaah. Deploy hosting sebelum peserta memasang:
+  `firebase deploy --only hosting --project aha-jurnal-ibadah-muslim`.
+- Target: AAB final paling lambat Kamis 3 Des malam, dibangun dari `main`, tag lokal `v1.3.0`. Push dan unggah
+  hanya setelah persetujuan PM.
+
+## Keputusan rilis 1.3.0: yang dilewati
+
+Yang **dilewati** (risikonya diterima pemilik proyek):
 
 | Dilewati | Pengganti / risiko |
 |---|---|
 | Akun uji dummy uji1–uji3 (A.3) | Uji memakai akun Google pemilik proyek (sudah di `AKUN_DIKECUALIKAN`). |
-| Internal testing / pilot (langkah 6) | Langsung produksi bertahap; pemantauan harian 29 Nov–6 Des (di bawah). |
+| Internal testing / pilot (langkah 6) | Langsung produksi bertahap; pemantauan harian 5–11 Des (bagian 8). |
 | R4 offline (centang + Mode Cuti tanpa jaringan) | Hanya dicakup tes instrumentasi; dobel/hilang dipantau lewat ekspor harian. |
 | R2.2 tautkan akun anonim ke email baru / akun yang sudah ada | Belum diuji di HP; pantau Crashlytics untuk layar Tautkan akun. |
-| Notifikasi setelah reboot dan saat Doze (bagian R3) | Hanya notifikasi biasa yang diuji; pantau keluhan pengingat telat/tidak muncul. |
+| Notifikasi saat Doze (bagian R3) | Notifikasi bertahap diuji di HP (Dzuhur/Ashar); Doze belum. Pantau keluhan pengingat telat. |
 
 ## 0. Sebelum mulai
 
@@ -92,7 +115,7 @@ Aturan yang menerima klien lama (v1.2.0) dan baru (1.3.0) sudah terpasang di pro
 - [ ] Mulai dengan peluncuran bertahap, misalnya 20%, lalu naikkan bila Crashlytics bersih.
 - [ ] Setelah 100%: perbarui catatan di README dan tutup branch pembaruan yang sudah di-merge.
 
-## 8. Minggu pemanasan: pemantauan harian 29 Nov–6 Des 2026
+## 8. Minggu pemanasan: pemantauan harian 5–11 Des 2026 (rilis paling lambat 4 Des)
 
 Setiap hari (sekitar 10 menit), catat hasilnya di log pribadi:
 
@@ -106,8 +129,9 @@ Setiap hari (sekitar 10 menit), catat hasilnya di log pribadi:
 - [ ] **Firestore › Usage**: tidak ada lonjakan baca/tulis atau penolakan aturan (permission-denied) yang tidak wajar.
 - [ ] **Ulasan Play dan pesan pengguna**: keluhan pengingat telat, jadwal salah, atau data hilang.
 - [ ] Bila ada bug: perbaiki di branch baru dari `main`, naikkan `versionCode`, ulangi langkah 1, 5, 7.
-- [ ] **6 Des**: putuskan apakah pengumpulan data utama mulai 7 Des (Senin minggu ke-1) dan catat tanggalnya untuk
-      `--mulai` di skrip ekspor.
+- [ ] **Periode utama (keputusan PM 2 Des)**: `python tools/ekspor_dataset.py --mulai 2026-12-14 --minggu 4`
+      (Senin 14 Des s.d. Minggu 10 Jan), berlaku bila 1.3.0 rilis paling lambat 4 Des. Bila rilis mundur,
+      geser `--mulai` ke Senin setelah 7 hari pemantauan.
 
 ## Jangan lupa
 

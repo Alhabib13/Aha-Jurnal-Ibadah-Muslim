@@ -357,19 +357,28 @@ def sama(a, b):
 class ContohDatasetTest(unittest.TestCase):
     """Fitur mingguan dihitung ulang dari Log_Ibadah contoh harus sama dengan rumus Excel di contoh."""
 
-    def hitung(self, notif_tanpa_udzur):
+    # Keputusan PM 2 Des 2026 (notifikasi opsi B): kolom ini hanya dari catatan buka_aplikasi, sedangkan
+    # Contoh_Dataset dihitung dari semua sumber. Diuji tersendiri di test_kolom_1_3_0_sama_bila_semua_dari_aplikasi.
+    KOLOM_DEFINISI_1_3_0 = {f"rata_selisih_{w}" for w in e.WAKTU_KELENGKAPAN} | {"proporsi_masjid"}
+
+    def hitung(self, notif_tanpa_udzur, semua_dari_aplikasi=False):
         lama = e.NOTIFIKASI_TANPA_UDZUR
         e.NOTIFIKASI_TANPA_UDZUR = notif_tanpa_udzur
         try:
-            logs, _ = e.terapkan_aturan_kasus_batas(e.saring_minggu(log_contoh(), MULAI_CONTOH, 1), {}, aktif=False)
+            sumber = log_contoh()
+            if semua_dari_aplikasi:
+                sumber = [dict(l, sumber_pencatatan="buka_aplikasi") if l.get("sumber_pencatatan") in
+                          ("dari_notifikasi", "dari_notifikasi_dibuka") else l for l in sumber]
+            logs, _ = e.terapkan_aturan_kasus_batas(e.saring_minggu(sumber, MULAI_CONTOH, 1), {}, aktif=False)
             bio = biodata_contoh()
             m = e.fitur_mingguan(logs, bio, MULAI_CONTOH)
             return m, e.ringkasan_bulanan(m, bio)
         finally:
             e.NOTIFIKASI_TANPA_UDZUR = lama
 
-    def beda(self, hasil, contoh, kolom):
+    def beda(self, hasil, contoh, kolom, abaikan=frozenset()):
         c = {r["user_id"]: r for r in contoh}
+        kolom = [k for k in kolom if k not in abaikan]
         # Kolom yang belum ada di Contoh_Dataset (ditambahkan 28 Nov 2026) diuji tersendiri.
         return [(b["user_id"], k, b.get(k), c[b["user_id"]][k]) for b in hasil for k in kolom
                 if k != "profil" and k in c[b["user_id"]] and not sama(b.get(k), c[b["user_id"]][k])]
@@ -377,12 +386,18 @@ class ContohDatasetTest(unittest.TestCase):
     def test_semua_kolom_sama_dengan_contoh(self):
         # Contoh_Dataset (disesuaikan 2026-11-22): hari_aktif & proporsi_dari_notifikasi tanpa udzur.
         m, bulanan = self.hitung(notif_tanpa_udzur=True)
-        self.assertEqual([], self.beda(m, baca_contoh("Dataset_Mingguan"), e.KOLOM_MINGGUAN))
+        self.assertEqual([], self.beda(m, baca_contoh("Dataset_Mingguan"), e.KOLOM_MINGGUAN, self.KOLOM_DEFINISI_1_3_0))
         self.assertEqual([], self.beda(bulanan, baca_contoh("Ringkasan_Bulanan"), e.KOLOM_BULANAN))
+
+    def test_kolom_1_3_0_sama_bila_semua_dari_aplikasi(self):
+        # Rumusnya tetap rumus contoh; yang berubah hanya catatan mana yang ikut dihitung.
+        m, _ = self.hitung(notif_tanpa_udzur=True, semua_dari_aplikasi=True)
+        beda = self.beda(m, baca_contoh("Dataset_Mingguan"), sorted(self.KOLOM_DEFINISI_1_3_0))
+        self.assertEqual([], beda)
 
     def test_penyebut_notifikasi_dengan_udzur_hanya_beda_di_kolom_itu(self):
         m, _ = self.hitung(notif_tanpa_udzur=False)
-        beda = self.beda(m, baca_contoh("Dataset_Mingguan"), e.KOLOM_MINGGUAN)
+        beda = self.beda(m, baca_contoh("Dataset_Mingguan"), e.KOLOM_MINGGUAN, self.KOLOM_DEFINISI_1_3_0)
         self.assertEqual([("u_dummy_02", "proporsi_dari_notifikasi")], [(u, k) for u, k, *_ in beda])
 
     def test_biodata_sama_dengan_contoh(self):
@@ -398,6 +413,7 @@ class ContohDatasetTest(unittest.TestCase):
 
 
 def wajib(uid, tanggal, detail, **f):
+    f.setdefault("sumber_pencatatan", "buka_aplikasi")
     return sholat(uid, tanggal, detail, **f)
 
 
@@ -430,6 +446,42 @@ class FiturMingguanKoreksiTest(unittest.TestCase):
         self.assertEqual(20, b["rata_selisih_dzuhur"])  # Jumat masuk Dzuhur
         self.assertIsNone(b["rata_selisih_isya"])
         self.assertEqual(1, b["jumlah_qadha"])
+
+    def test_rata_selisih_hanya_buka_aplikasi_dan_jumlahnya_dicatat(self):
+        logs = [wajib("a", "2026-11-23", "subuh", selisih_menit_dari_adzan=10, keterangan_waktu="tepat_waktu"),
+                wajib("a", "2026-11-24", "subuh", selisih_menit_dari_adzan=40, keterangan_waktu="tepat_waktu",
+                      sumber_pencatatan="dari_notifikasi"),
+                wajib("a", "2026-11-25", "subuh", selisih_menit_dari_adzan=30, keterangan_waktu="tepat_waktu",
+                      sumber_pencatatan="dari_notifikasi_dibuka"),
+                wajib("a", "2026-11-25", "ashar", selisih_menit_dari_adzan=5, keterangan_waktu="tepat_waktu"),
+                wajib("a", "2026-11-26", "isya", selisih_menit_dari_adzan=60, keterangan_waktu="tepat_waktu",
+                      sumber_pencatatan="dari_notifikasi")]
+        b = self.mingguan(logs)
+        self.assertEqual(10, b["rata_selisih_subuh"])
+        self.assertEqual(5, b["rata_selisih_ashar"])
+        self.assertIsNone(b["rata_selisih_isya"])  # hanya dari notifikasi
+        self.assertEqual(2, b["jumlah_catatan_selisih"])
+        # Catatan dari notifikasi tetap dihitung untuk kelengkapan dan checklist.
+        self.assertEqual(5, b["sholat_wajib_dikerjakan"])
+        self.assertEqual(5, b["jumlah_checklist"])
+        self.assertEqual(round(3 / 5, 3), b["proporsi_dari_notifikasi"])
+
+    def test_masjid_hanya_dari_aplikasi_berjamaah_dari_semua(self):
+        logs = [wajib("a", "2026-11-23", "subuh", cara_sholat="berjamaah_masjid"),
+                wajib("a", "2026-11-23", "dzuhur", cara_sholat="sendiri"),
+                wajib("a", "2026-11-23", "ashar", cara_sholat="berjamaah_masjid", sumber_pencatatan="dari_notifikasi"),
+                wajib("a", "2026-11-23", "maghrib", cara_sholat="berjamaah_rumah", sumber_pencatatan="dari_notifikasi")]
+        b = self.mingguan(logs)
+        self.assertEqual(round(3 / 4, 3), b["proporsi_berjamaah"])
+        self.assertEqual(round(1 / 2, 3), b["proporsi_masjid"])
+        self.assertIsNone(self.mingguan([wajib("a", "2026-11-23", "subuh", cara_sholat="berjamaah_masjid",
+                                               sumber_pencatatan="dari_notifikasi")])["proporsi_masjid"])
+
+    def test_keterangan_menjelaskan_aturan_notifikasi(self):
+        teks = " ".join(e.KETERANGAN)
+        self.assertIn("dari_notifikasi (versi 1.3.0)", teks)
+        self.assertIn("jumlah_catatan_selisih", teks)
+        self.assertIn("proporsi_masjid: pembaginya sama tetapi hanya catatan buka_aplikasi", teks)
 
     def test_masuk_dataset_butuh_4_hari_dan_pengguna_memenuhi(self):
         logs = [wajib("a", f"2026-11-{d}", "subuh") for d in (23, 24, 25)]

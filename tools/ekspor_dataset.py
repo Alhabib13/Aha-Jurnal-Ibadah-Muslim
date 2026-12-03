@@ -24,8 +24,11 @@ tanggal lokal HP, jadi minggu_ke = ((tanggal - mulai).days // 7) + 1. Dengan --m
 Senin dari tanggal log paling awal dan semua log dipakai.
 
 FITUR MINGGUAN: definisinya sama dengan rumus di Contoh_Dataset (lihat fitur_mingguan()), dengan koreksi:
-  - rata_selisih_<waktu> hanya dari catatan keterangan_waktu = tepat_waktu;
-  - proporsi_berjamaah / proporsi_masjid: pembaginya sholat wajib dikerjakan yang cara_sholat-nya terisi;
+  - rata_selisih_<waktu> hanya dari catatan keterangan_waktu = tepat_waktu DAN sumber_pencatatan = buka_aplikasi
+    (1.3.0: notifikasi baru bertanya >= 25 menit setelah adzan, jadi jam catatan dari notifikasi bukan jam sholat);
+    banyaknya catatan yang dipakai di jumlah_catatan_selisih;
+  - proporsi_berjamaah: pembaginya sholat wajib dikerjakan yang cara_sholat-nya terisi (semua sumber);
+  - proporsi_masjid: sama, tetapi hanya catatan buka_aplikasi (tombol "Berjamaah" di notifikasi menebak tempatnya);
   - jumlah_checklist = catatan yang ditekan pengguna (tanpa udzur dan tanpa baris hasil aturan fiqih).
   Hari tanpa catatan = tidak diketahui, BUKAN tidak dikerjakan (A4).
 
@@ -551,7 +554,7 @@ KOLOM_MINGGUAN = (
      "kelengkapan_sholat_wajib"]
     + [f"kelengkapan_{w}" for w in WAKTU_KELENGKAPAN]
     + [f"rata_selisih_{w}" for w in WAKTU_KELENGKAPAN]
-    + ["jumlah_qadha", "jumlah_tertinggal", "proporsi_berjamaah", "proporsi_masjid",
+    + ["jumlah_catatan_selisih", "jumlah_qadha", "jumlah_tertinggal", "proporsi_berjamaah", "proporsi_masjid",
        "proporsi_dzikir_setelah_sholat", "jumlah_sholat_sunnah", "frekuensi_dzikir", "jumlah_ayat_tilawah",
        "jumlah_puasa_sunnah", "proporsi_dari_notifikasi", "jumlah_checklist", "rata_checklist_per_hari",
        "konsistensi_mencatat", "perubahan_checklist",
@@ -564,6 +567,17 @@ KOLOM_BULANAN = ["user_id", "jenis_kelamin", "kelompok_umur", "status_aktivitas"
 
 def _bagi(a, b, angka=3):
     return round(a / b, angka) if b else None
+
+
+def _dasar_selisih(l):
+    """
+    Catatan yang dipakai menghitung rata_selisih: tepat_waktu (keterangan kosong / dicatat_terlambat / qadha
+    tidak), ditekan di aplikasi (sumber_pencatatan mentah = buka_aplikasi), dan selisihnya terisi. Sejak 1.3.0
+    notifikasi baru bertanya >= 25 menit setelah adzan, jadi jam catatan dari notifikasi (dari_notifikasi,
+    dari_notifikasi_dibuka) bukan perkiraan jam sholat.
+    """
+    return (l.get("keterangan_waktu") == "tepat_waktu" and l.get("sumber_pencatatan") == "buka_aplikasi"
+            and l.get("selisih_menit_dari_adzan") is not None)
 
 
 def fitur_mingguan(logs, biodata, mulai):
@@ -591,20 +605,24 @@ def fitur_mingguan(logs, biodata, mulai):
             "sholat_wajib_udzur": k["udzur"],
             "kelengkapan_sholat_wajib": k["kelengkapan_sholat_wajib"],
         }
+        jumlah_selisih = 0
         for w in WAKTU_KELENGKAPAN:
             b[f"kelengkapan_{w}"] = k[f"kelengkapan_{w}"]
-            # Hanya catatan tepat_waktu (keterangan kosong / dicatat_terlambat / qadha tidak dihitung).
-            sel = [l["selisih_menit_dari_adzan"] for l in wajib_dik
-                   if _waktu_sholat(l) == w and l.get("keterangan_waktu") == "tepat_waktu"
-                   and l.get("selisih_menit_dari_adzan") is not None]
+            # Hanya catatan tepat_waktu yang ditekan di aplikasi (lihat _dasar_selisih).
+            sel = [l["selisih_menit_dari_adzan"] for l in wajib_dik if _waktu_sholat(l) == w and _dasar_selisih(l)]
             b[f"rata_selisih_{w}"] = round(sum(sel) / len(sel), 3) if sel else None
+            jumlah_selisih += len(sel)
+        b["jumlah_catatan_selisih"] = jumlah_selisih
         b["jumlah_qadha"] = sum(1 for l in wajib_dik if l.get("keterangan_waktu") == "qadha")
         b["jumlah_tertinggal"] = sum(1 for l in ls if l.get("jenis_ibadah") == "sholat_wajib"
                                      and l.get("status") == "tidak" and _centang_pengguna(l))
         # Pembagi: hanya sholat wajib dikerjakan yang cara_sholat-nya terisi.
         bercara = [l for l in wajib_dik if l.get("cara_sholat")]
         b["proporsi_berjamaah"] = _bagi(sum(1 for l in bercara if l["cara_sholat"].startswith("berjamaah")), len(bercara))
-        b["proporsi_masjid"] = _bagi(sum(1 for l in bercara if l["cara_sholat"] == "berjamaah_masjid"), len(bercara))
+        # Tempat sholat hanya dari kartu di aplikasi: "Berjamaah" di notifikasi menebak rumah/masjid.
+        bercara_app = [l for l in bercara if l.get("sumber_pencatatan") == "buka_aplikasi"]
+        b["proporsi_masjid"] = _bagi(sum(1 for l in bercara_app if l["cara_sholat"] == "berjamaah_masjid"),
+                                     len(bercara_app))
         dzikir_sholat = {(l.get("tanggal"), l.get("terkait_sholat") or l.get("_id")) for l in ls
                          if l.get("nama_detail") == "dzikir_bada_sholat" and l.get("status") == "dikerjakan"}
         b["proporsi_dzikir_setelah_sholat"] = (min(_bagi(len(dzikir_sholat), len(wajib_dik)), 1.0)
@@ -692,8 +710,17 @@ KETERANGAN = [
     "hari_aktif: hari dengan minimal satu catatan yang ditekan pengguna; hari yang hanya berisi udzur Mode Cuti tidak aktif.",
     "Kelengkapan sholat = dikerjakan / (5 x hari_aktif - udzur pada hari aktif); hari tanpa catatan tidak dihitung. "
     "Dzuhur termasuk Jumat. sholat_wajib_udzur = sholat wajib udzur pada hari aktif.",
-    "rata_selisih hanya dari catatan keterangan_waktu = tepat_waktu.",
-    "proporsi_berjamaah & proporsi_masjid: pembaginya sholat wajib dikerjakan yang cara_sholat-nya terisi.",
+    "sumber_pencatatan = dari_notifikasi (versi 1.3.0): dijawab lewat notifikasi pertanyaan \"Sudah sholat?\" yang "
+    "muncul setelah waktu sholat (sekitar 25 menit setelah adzan, atau 30 menit sebelum waktu habis bila pengguna "
+    "menjawab Belum), bukan ditekan saat adzan. Termasuk dari_notifikasi_dibuka (aplikasi dibuka dari notifikasi).",
+    "rata_selisih hanya dari catatan keterangan_waktu = tepat_waktu DAN sumber_pencatatan = buka_aplikasi; "
+    "catatan dari_notifikasi tidak dipakai karena jam catatannya jam menjawab pertanyaan, bukan jam sholat. "
+    "jumlah_catatan_selisih = banyaknya catatan yang dipakai (semua waktu sholat); rata-rata dari sedikit "
+    "catatan kurang dapat diandalkan.",
+    "Catatan dari_notifikasi tetap dihitung untuk kelengkapan, jumlah_checklist, dan proporsi_dari_notifikasi.",
+    "proporsi_berjamaah: pembaginya sholat wajib dikerjakan yang cara_sholat-nya terisi (semua sumber).",
+    "proporsi_masjid: pembaginya sama tetapi hanya catatan buka_aplikasi, karena tombol \"Berjamaah\" di "
+    "notifikasi menebak tempatnya (pilihan berjamaah terakhir; bila belum pernah: laki-laki masjid, lainnya rumah).",
     "jumlah_checklist: catatan yang ditekan pengguna; udzur Mode Cuti dan baris hasil aturan fiqih tidak dihitung.",
     "kelompok_umur: muda 18-25, dewasa 26-45, lansia >= 46 (acuan: Departemen Kesehatan RI 2009, kategori umur "
     "dipadatkan). Data lama hanya punya rentang: 19-25 = muda, 26-35 = dewasa, >35 kosong (tidak pasti).",

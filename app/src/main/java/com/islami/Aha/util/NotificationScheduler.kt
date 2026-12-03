@@ -340,6 +340,8 @@ object NotificationScheduler {
     }
 
     fun cancelHabitReminder(context: Context, habitId: String) {
+        // 1.3.0: pertanyaan "Sudah sholat?" dan pengingat terakhir ikut dibatalkan.
+        runCatching { PengingatSholat.batalkan(context, habitId) }
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_REQUEST_CODES, Context.MODE_PRIVATE)
         val storedCode = prefs.getInt(habitId, -1)

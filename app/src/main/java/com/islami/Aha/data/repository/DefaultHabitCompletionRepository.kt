@@ -244,6 +244,29 @@ class DefaultHabitCompletionRepository @Inject constructor(
         )?.berubah == true
     }
 
+    /**
+     * 1.3.0: jendela waktu sholat wajib [habitId] pada [dateKey] untuk notifikasi bertahap;
+     * null bila bukan sholat wajib atau jadwal tidak tersedia.
+     */
+    suspend fun jendelaSholat(habitId: Int, dateKey: String): com.islami.Aha.data.jadwal.JendelaSholat.Rentang? {
+        val habit = habitDao.getHabitById(habitId) ?: return null
+        val slot = slotUntuk(habit, dateKey)?.takeIf { it.slot.jenisIbadah == ResearchSchema.Jenis.SHOLAT_WAJIB } ?: return null
+        return researchLogRepository.jendelaSholat(slot.slot.namaDetail, dateKey)
+    }
+
+    /**
+     * 1.3.0: sholat ini sudah punya jawaban (dikerjakan, tertinggal, atau udzur), jadi pertanyaan
+     * "Sudah sholat?" dari notifikasi tidak perlu dikirim.
+     */
+    suspend fun sudahDijawab(habitId: Int, dateKey: String): Boolean {
+        if (isCompletedOn(habitId, dateKey)) return true
+        val habit = habitDao.getHabitById(habitId) ?: return false
+        return researchLogRepository.statusSlot(slotUntuk(habit, dateKey), dateKey) != null
+    }
+
+    /** Pilihan berjamaah terakhir untuk tombol "Berjamaah" di notifikasi. */
+    fun caraBerjamaahTerakhir(): String? = researchLogRepository.caraBerjamaahTerakhir()
+
     /** Paket 1: jawaban alasan sesudah "Tertinggal" atau sesudah memilih qadha. */
     suspend fun setAlasanTertinggal(habitId: Int, dateKey: String, alasan: String?): Boolean {
         val habit = habitDao.getHabitById(habitId) ?: return false

@@ -115,6 +115,8 @@ class ResearchLogRepository @Inject constructor(
         val JADWAL_BAWAAN = com.islami.Aha.data.jadwal.JadwalHari("04:20", "04:30", "05:45", "11:55", "15:10", "18:00", "19:15")
         /** Paket 1: cara sholat terakhir yang dipilih, bawaan saat mencentang berikutnya. */
         const val KEY_CARA_SHOLAT_TERAKHIR = "research_cara_sholat_terakhir"
+        /** 1.3.0: pilihan berjamaah terakhir (rumah/masjid), isi tombol "Berjamaah" di notifikasi. */
+        const val KEY_CARA_BERJAMAAH_TERAKHIR = "research_cara_berjamaah_terakhir"
 
         /** idHabit sesi dzikir_bada_sholat dari kartu sholat: satu "habit" tetap per waktu sholat. */
         fun idDzikirSetelah(terkait: String) = "setelah-$terkait"
@@ -351,6 +353,11 @@ class ResearchLogRepository @Inject constructor(
         sharedPreferences.getString(KEY_CARA_SHOLAT_TERAKHIR, null)?.takeIf { it in ResearchSchema.CARA_SHOLAT }
             ?: ResearchSchema.CaraSholat.SENDIRI
 
+    /** Pilihan berjamaah terakhir (rumah/masjid); null bila belum pernah memilih berjamaah. */
+    fun caraBerjamaahTerakhir(): String? =
+        sharedPreferences.getString(KEY_CARA_BERJAMAAH_TERAKHIR, null)
+            ?: caraSholatTerakhir().takeIf { it != ResearchSchema.CaraSholat.SENDIRI }
+
     /**
      * Pengguna mengganti cara sholat di kartu yang sudah dicentang; pilihan ini juga menjadi bawaan
      * berikutnya. false bila baris bukan sholat wajib "dikerjakan" atau slotnya Jumat.
@@ -359,7 +366,9 @@ class ResearchLogRepository @Inject constructor(
         ref ?: return false
         if (cara !in ResearchSchema.CARA_SHOLAT) return false
         if (ref.slot.namaDetail == ResearchSchema.Detail.JUMAT) return false
-        sharedPreferences.edit().putString(KEY_CARA_SHOLAT_TERAKHIR, cara).apply()
+        sharedPreferences.edit().putString(KEY_CARA_SHOLAT_TERAKHIR, cara).apply {
+            if (cara != ResearchSchema.CaraSholat.SENDIRI) putString(KEY_CARA_BERJAMAAH_TERAKHIR, cara)
+        }.apply()
         return perbarui(ref, tanggal) { row ->
             if (row.status != ResearchSchema.Status.DIKERJAKAN || row.caraSholat == cara) null
             else row.copy(caraSholat = cara)

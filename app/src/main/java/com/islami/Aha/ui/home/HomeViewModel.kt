@@ -106,10 +106,25 @@ class HomeViewModel @Inject constructor(
          * R6.2: "Apa yang membuat ... tertinggal?" ditanyakan untuk SEMUA sholat wajib (Subuh, Dzuhur/Jumat, Ashar,
          * Maghrib, Isya), baik sesudah tombol Tertinggal maupun sesudah menjawab qadha ([perlu] = true).
          */
-        fun pertanyaanAlasan(habit: Habit, detail: String?, perlu: Boolean): PertanyaanSholat? =
+        fun pertanyaanAlasan(habit: Habit, detail: String?, perlu: Boolean, tanggal: String? = null): PertanyaanSholat? =
             if (perlu && detail != null && com.islami.Aha.data.jadwal.JendelaSholat.terkaitSholat(detail) != null) {
-                PertanyaanSholat.Alasan(habit)
+                PertanyaanSholat.Alasan(habit, tanggal)
             } else null
+
+        /**
+         * 1.3.0: peserta yang setuju tetapi masih anonim. Banner "Tautkan akun" sudah selalu tampil,
+         * tetapi mudah terlewat; pop-up "Tautkan akun dulu" muncul sendiri paling banyak
+         * [AJAKAN_TAUTKAN_MAKS] kali, berjarak [AJAKAN_TAUTKAN_JEDA_HARI] hari, dan tidak bersamaan
+         * dengan pop-up "Lengkapi data" (yang juga punya tombol tautkan).
+         */
+        fun perluAjakanTautkan(perlu: Boolean, popUpLain: Boolean, jumlah: Int, terakhirMs: Long, nowMs: Long): Boolean =
+            perlu && !popUpLain && jumlah < AJAKAN_TAUTKAN_MAKS &&
+                nowMs - terakhirMs >= AJAKAN_TAUTKAN_JEDA_HARI * 24 * 60 * 60_000L
+
+        const val AJAKAN_TAUTKAN_MAKS = 2
+        const val AJAKAN_TAUTKAN_JEDA_HARI = 3L
+        private const val KEY_AJAKAN_TAUTKAN_JUMLAH = "ajakan_tautkan_jumlah"
+        private const val KEY_AJAKAN_TAUTKAN_TERAKHIR = "ajakan_tautkan_terakhir_ms"
 
         /** Q2: pop-up "Lengkapi data penelitian": paling banyak [POPUP_DATA_MAKS] kali, jeda [POPUP_DATA_JEDA_HARI] hari. */
         const val POPUP_DATA_MAKS = 3
@@ -236,6 +251,7 @@ class HomeViewModel @Inject constructor(
         }
         loadHabits()
         observeResearchIbadah()
+        observePermintaanNotifikasi()
         launchSafely("leburDzikirSetelahSholat") { dzikirHabitRepository.leburDzikirSetelahSholat() }
         hitungLengkapiProfil()
         startPeriodicHomeUpdates()
@@ -353,6 +369,16 @@ class HomeViewModel @Inject constructor(
         super.onCleared()
     }
 
+    /** 1.3.0: kartu "Minggu ini" dari catatan sholat fardhu di HP (lihat [RingkasanMinggu]). */
+    private suspend fun perbaruiRingkasanMinggu() {
+        val hariIni = DateUtils.hariIni()
+        val (awal, akhir) = RingkasanMinggu.rentangBaca(hariIni)
+        val tanggal = appDatabase.habitCompletionDao().getRecordsBetween(awal.toString(), akhir.toString())
+            .filter { it.category == RingkasanMinggu.KATEGORI_FARDHU }
+            .mapNotNull { runCatching { java.time.LocalDate.parse(it.dateKey) }.getOrNull() }
+        _uiState.update { it.copy(ringkasanMinggu = RingkasanMinggu.hitung(tanggal, hariIni)) }
+    }
+
     private suspend fun syncTodayCompletionsToUiState() {
         val todayKey = DateUtils.getTodayKey()
         val todayRecords = appDatabase.habitCompletionDao().getRecordsForDate(todayKey)
@@ -466,8 +492,9 @@ class HomeViewModel @Inject constructor(
      */
     private suspend fun terapkanJadwalTanpaLokasi(): Boolean {
         // P2.1: tanpa lokasi & kota pilihan = jadwal perkiraan zona HP (lengkap, termasuk terbit), bukan jam bawaan.
-        val hasil = jadwalTersimpan.untukTanggalAtauPerkiraan(com.islami.Aha.util.DateUtils.hariIni())
-        terapkanJadwal(hasil.jadwal.keFardhuTimes())
+        val hariIni = com.islami.Aha.util.DateUtils.hariIni()
+        val hasil = jadwalTersimpan.untukTanggalAtauPerkiraan(hariIni)
+        terapkanJadwal(hasil.keFardhuTimesHp(hariIni))
         when (hasil.sumber) {
             com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.HITUNG_LOKAL -> markPrayerTimeComputedLocally()
             com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Sumber.PERKIRAAN -> markPrayerTimeUsingDefault()
@@ -480,6 +507,31 @@ class HomeViewModel @Inject constructor(
     private fun com.islami.Aha.data.jadwal.JadwalHari.keFardhuTimes() = PrayerTimeApiService.FardhuTimes(
         imsak = imsak, subuh = subuh, dzuhur = dzuhur, ashar = ashar, maghrib = maghrib, isya = isya, terbit = terbit
     )
+
+    /**
+     * Jam kartu, pengingat, dan teks Beranda selalu jam dinding HP. Jadwal tersimpan memakai zona lokasinya;
+     * bila berbeda (lokasi lama dari zona lain), jamnya dikonversi agar sama dengan kunci kartu dan
+     * notifikasi bertahap, dan pengguna diberi tahu bahwa lokasinya perlu diperbarui.
+     */
+    private fun com.islami.Aha.data.jadwal.JadwalSholatTersimpan.Hasil.keFardhuTimesHp(
+        tanggal: java.time.LocalDate
+    ): PrayerTimeApiService.FardhuTimes = keFardhuTimesHp(jadwal, zona, tanggal)
+
+    private fun keFardhuTimesHp(
+        jadwal: com.islami.Aha.data.jadwal.JadwalHari,
+        zona: java.time.ZoneId,
+        tanggal: java.time.LocalDate
+    ): PrayerTimeApiService.FardhuTimes {
+        val zonaHp = java.time.ZoneId.systemDefault()
+        val hp = jadwal.keZona(zona, zonaHp, tanggal)
+        if (hp != jadwal) {
+            showSyncNotice(
+                "Lokasi tersimpan memakai zona waktu lain (${zona.id}). Jadwal ditampilkan dalam jam HP-mu; " +
+                    "nyalakan lokasi atau pilih kota agar jadwalnya sesuai tempatmu sekarang."
+            )
+        }
+        return hp.keFardhuTimes()
+    }
 
     private fun seedDataIfNeeded() {
         launchSafely("seedDataIfNeeded") {
@@ -646,6 +698,8 @@ class HomeViewModel @Inject constructor(
                         hijriDate = getHijriDateFormatted()
                     )
                 }
+                // Centang/batal centang mengubah daftar habit: ringkasan minggu ikut diperbarui.
+                runCatching { perbaruiRingkasanMinggu() }
                 // Recompute immediately when habits/times change so next-prayer info
                 // appears without waiting for the next periodic tick.
                 updateCurrentTimeAndPrayerInfo()
@@ -923,15 +977,46 @@ class HomeViewModel @Inject constructor(
     /** Paket 1: jawaban "Kapan kamu sholat ...?" (dicatat_terlambat / qadha). Qadha lanjut ke pertanyaan alasan. */
     fun jawabSholatTerlambat(habit: Habit, jawaban: String) {
         val qadha = jawaban == com.islami.Aha.data.research.ResearchSchema.KeteranganWaktu.QADHA
-        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, _uiState.value.detailSholat(habit), qadha)) }
-        centangSholat(habit, jawabanTerlambat = jawaban)
+        val tanggal = (_uiState.value.pertanyaanSholat as? PertanyaanSholat.Terlambat)?.tanggal
+        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, _uiState.value.detailSholat(habit), qadha, tanggal)) }
+        centangSholat(habit, jawabanTerlambat = jawaban, tanggalPaksa = tanggal)
     }
 
     /** Paket 1: jawaban alasan (sesudah Tertinggal atau qadha); null = dilewati. */
     fun jawabAlasanTertinggal(habit: Habit, alasan: String?) {
+        val tanggal = (_uiState.value.pertanyaanSholat as? PertanyaanSholat.Alasan)?.tanggal ?: DateUtils.getTodayKey()
         _uiState.update { it.copy(pertanyaanSholat = null) }
         if (alasan == null) return
-        viewModelScope.launch { defaultHabitCompletion.setAlasanTertinggal(habit.id, DateUtils.getTodayKey(), alasan) }
+        viewModelScope.launch { defaultHabitCompletion.setAlasanTertinggal(habit.id, tanggal, alasan) }
+    }
+
+    /**
+     * 1.3.0: tombol notifikasi yang dijawab di aplikasi. "Tidak sempat" langsung dicatat "tidak"
+     * (dari_notifikasi) lalu alasannya ditanya; "Sudah" yang terlambat menanyakan "Kapan kamu sholat?".
+     */
+    private fun observePermintaanNotifikasi() {
+        viewModelScope.launch {
+            com.islami.Aha.util.PermintaanNotifikasi.permintaan.collect { p ->
+                p ?: return@collect
+                com.islami.Aha.util.PermintaanNotifikasi.selesai(p)
+                val habit = habitDao.getHabitById(p.habitDbId) ?: return@collect
+                val tanggal = p.tanggal.takeIf { it != DateUtils.getTodayKey() }
+                when (p.jenis) {
+                    com.islami.Aha.util.PermintaanNotifikasi.Jenis.TIDAK_SEMPAT -> {
+                        val ok = defaultHabitCompletion.markTertinggal(
+                            habit.id, p.tanggal, com.islami.Aha.data.research.ResearchSchema.Sumber.DARI_NOTIFIKASI
+                        )
+                        if (!ok) return@collect
+                        if (tanggal == null) com.islami.Aha.util.TertinggalStore.tandai(context, habit.id)
+                        _uiState.update { it.copy(pertanyaanSholat = pertanyaanAlasan(habit, it.detailSholat(habit), true, tanggal)) }
+                    }
+                    com.islami.Aha.util.PermintaanNotifikasi.Jenis.TERLAMBAT -> {
+                        if (defaultHabitCompletion.isCompletedOn(habit.id, p.tanggal)) return@collect
+                        _uiState.update { it.copy(pertanyaanSholat = PertanyaanSholat.Terlambat(habit, tanggal)) }
+                    }
+                }
+            }
+        }
     }
 
     fun tutupPertanyaanSholat() {
@@ -951,12 +1036,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun centangSholat(habit: Habit, jawabanTerlambat: String?) {
+    private fun centangSholat(habit: Habit, jawabanTerlambat: String?, tanggalPaksa: String? = null) {
         viewModelScope.launch {
             // Q4: Tarawih 00.00-Subuh dicatat untuk malam sebelumnya (seperti Tahajud/Witir).
-            val tanggal = _uiState.value.tanggalDefault[habit.id] ?: DateUtils.getTodayKey()
-            val willComplete = if (habit.id in _uiState.value.tanggalDefault) !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
-            else !habit.isCompleted
+            // 1.3.0: [tanggalPaksa] = hari ibadah dari notifikasi (mis. Isya kemarin), selalu mencentang.
+            val tanggal = tanggalPaksa ?: _uiState.value.tanggalDefault[habit.id] ?: DateUtils.getTodayKey()
+            val willComplete = when {
+                tanggalPaksa != null -> !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
+                habit.id in _uiState.value.tanggalDefault -> !defaultHabitCompletion.isCompletedOn(habit.id, tanggal)
+                else -> !habit.isCompleted
+            }
             // Jalur yang sama dengan tombol "Sudah" di notifikasi (DefaultHabitCompletionRepository).
             val sumber = if (willComplete) {
                 com.islami.Aha.util.NotifikasiSesi.sumberUntuk(
@@ -1203,6 +1292,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Alur Ikut penelitian: akun anonim perlu masuk Google/email agar catatan terkirim. */
+    fun perluAkunUntukPenelitian(): Boolean = !researchLogRepository.akunBolehIkutPenelitian()
+
     /**
      * Alur "Ikut penelitian", langkah umur & kesibukan (sebelum layar persetujuan).
      * @return false bila di bawah 18 tahun: alur berhenti, persetujuan tidak ditanyakan.
@@ -1283,10 +1375,27 @@ class HomeViewModel @Inject constructor(
                 // R2: sama dengan kenyataan unggahan (anonim di rilis); di debug anonim boleh mengunggah.
                 anonimBelumTerkirim = setuju == true && !researchLogRepository.akunBolehIkutPenelitian(),
                 ajakanPenelitian = ajakan,
+                ajakanPerluAkun = !researchLogRepository.akunBolehIkutPenelitian(),
                 tampilKartuIkut = ajakan == AjakanPenelitian.IKUT &&
                     hariIni >= sharedPreferences.getLong(KEY_AJAKAN_KARTU_DITUNDA, 0L),
                 ajakanSheet = it.ajakanSheet?.takeIf { s -> s == ajakan }
             )
+        }
+        val nowMs = System.currentTimeMillis()
+        if (!_uiState.value.tampilTautkanAkun && perluAjakanTautkan(
+                perlu = _uiState.value.perluTautkanAkun,
+                popUpLain = _uiState.value.popUpDataPenelitian || _uiState.value.ajakanSheet != null ||
+                    _uiState.value.konfirmasiGender != null,
+                jumlah = sharedPreferences.getInt(KEY_AJAKAN_TAUTKAN_JUMLAH, 0),
+                terakhirMs = sharedPreferences.getLong(KEY_AJAKAN_TAUTKAN_TERAKHIR, 0L),
+                nowMs = nowMs
+            )
+        ) {
+            sharedPreferences.edit()
+                .putInt(KEY_AJAKAN_TAUTKAN_JUMLAH, sharedPreferences.getInt(KEY_AJAKAN_TAUTKAN_JUMLAH, 0) + 1)
+                .putLong(KEY_AJAKAN_TAUTKAN_TERAKHIR, nowMs)
+                .apply()
+            _uiState.update { it.copy(tampilTautkanAkun = true) }
         }
     }
 
@@ -1973,7 +2082,7 @@ class HomeViewModel @Inject constructor(
         val hariIni = com.islami.Aha.util.DateUtils.hariIni()
         jadwalTersimpan.catatLokasi(latitude, longitude)
         val tersimpan = jadwalTersimpan.tersimpan(hariIni)
-        if (tersimpan != null) terapkanJadwal(tersimpan.jadwal.keFardhuTimes())
+        if (tersimpan != null) terapkanJadwal(tersimpan.keFardhuTimesHp(hariIni))
 
         when (
             val result = withContext(Dispatchers.IO) {
@@ -1983,15 +2092,17 @@ class HomeViewModel @Inject constructor(
             is PrayerTimeApiService.KalenderResult.Success -> {
                 jadwalTersimpan.simpanKalender(latitude, longitude, result.zona, PrayerTimeApiService.METHOD_ID, result.hari, hariIni)
                 val hari = result.hari.getValue(hariIni)
-                if (hari != tersimpan?.jadwal) terapkanJadwal(hari.keFardhuTimes())
                 markPrayerTimeSyncedFromApi()
                 clearSyncNotice()
+                if (hari != tersimpan?.jadwal || result.zona != tersimpan.zona) {
+                    terapkanJadwal(keFardhuTimesHp(hari, result.zona, hariIni))
+                }
             }
             is PrayerTimeApiService.KalenderResult.Failure -> {
                 if (tersimpan == null) {
                     val lokal = jadwalTersimpan.untukTanggal(hariIni)
                     if (lokal != null) {
-                        terapkanJadwal(lokal.jadwal.keFardhuTimes())
+                        terapkanJadwal(lokal.keFardhuTimesHp(hariIni))
                         markPrayerTimeComputedLocally()
                     }
                     showSyncNotice(result.userMessage)
