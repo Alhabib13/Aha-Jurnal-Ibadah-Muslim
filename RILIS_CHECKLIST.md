@@ -21,6 +21,12 @@ Play Console › App bundle explorer sebelum unggah).
   kolom baru `jumlah_catatan_selisih`; aturan dan definisi `dari_notifikasi` tertulis di lembar Keterangan.
 - Teks persetujuan penelitian disamakan dengan kebijakan privasi 1.3.0 (notifikasi "Sudah sholat?", tombol
   Berjamaah, efek berhenti ikut, data build uji, foto/kontak).
+- Kartu "Minggu ini" di Beranda (jumlah sholat fardhu dikerjakan vs hari yang sama minggu lalu) **tetap tampil**
+  sejak awal periode utama (keputusan 3 Des). Tulis di metodologi sebagai bagian kondisi aplikasi (umpan balik
+  mingguan non-judgmental); jangan diubah atau disembunyikan selama 14 Des–10 Jan.
+- Kebijakan privasi `docs/privacy-policy.html` (3 Des) disamakan dengan teks persetujuan: notifikasi "Sudah
+  sholat?" dan tombol Berjamaah. Deploy hosting sebelum peserta memasang:
+  `firebase deploy --only hosting --project aha-jurnal-ibadah-muslim`.
 - Target: AAB final paling lambat Kamis 3 Des malam, dibangun dari `main`, tag lokal `v1.3.0`. Push dan unggah
   hanya setelah persetujuan PM.
 
