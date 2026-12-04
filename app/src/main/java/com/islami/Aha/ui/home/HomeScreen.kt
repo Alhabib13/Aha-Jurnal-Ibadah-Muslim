@@ -208,7 +208,8 @@ fun HomeScreen(
     }
 
     val toastTone = if (
-        toastMessage == transientSnackbarMessage && !transientSnackbarMessage.isNullOrBlank()
+        (toastMessage == transientSnackbarMessage && !transientSnackbarMessage.isNullOrBlank()) ||
+        toastMessage == stringResource(R.string.sambutan_catatan_pertama)
     ) {
         AhaToastTone.SUCCESS
     } else {
@@ -362,6 +363,24 @@ fun HomeScreen(
                 },
                 onNanti = viewModel::tutupAjakanSheet
             )
+        }
+
+        // 1.3.1: sambutan catatan pertama, setelah pertanyaan sholat / dialog lain selesai.
+        val sambutanSiap = uiState.sambutanPertama && uiState.pertanyaanSholat == null && uiState.ajakanSheet == null &&
+            uiState.dialogModeCuti == null && uiState.pertanyaanCuti == null && !uiState.showKhatamDialog &&
+            !com.islami.Aha.ui.components.TurAha.aktif &&
+            // Menunggu toast "ditandai selesai" hilang dulu, supaya tidak saling menimpa.
+            toastMessage == null && uiState.snackbarMessage == null
+        val teksSambutan = stringResource(R.string.sambutan_catatan_pertama)
+        LaunchedEffect(sambutanSiap) {
+            if (sambutanSiap) {
+                // Toast "ditandai selesai" datang sesaat setelah catatan tersimpan; beri jeda supaya
+                // sambutan tampil SESUDAH-nya, tidak tertimpa. Bila toast lain muncul, efek ini diulang.
+                kotlinx.coroutines.delay(900)
+                if (toastMessage != null || uiState.snackbarMessage != null) return@LaunchedEffect
+                toastMessage = teksSambutan
+                viewModel.sambutanPertamaTampil()
+            }
         }
 
         // 1.3.1: jendela ulasan resmi Google Play, sekali saja, saat tidak ada dialog lain.
@@ -665,32 +684,48 @@ fun HomeScreenContent(
 
             // 1.3.0: izin lokasi belum ada DAN jadwal masih perkiraan -> satu kartu dengan dua pilihan,
             // bukan dua banner bertumpuk yang mendorong kartu ibadah ke bawah.
-            val gabungLokasiKota = showLocationPermissionBanner && !locationPermissionGranted &&
-                (uiState.tawarkanPilihKota || uiState.jadwalPerkiraan)
-            if (gabungLokasiKota) {
-                item(key = "lokasi_atau_kota") {
-                    com.islami.Aha.ui.home.components.BannerLokasiAtauKota(
+            // 1.3.1: paling banyak satu banner di atas kartu; sisanya mengantre (lihat BannerBeranda).
+            val banner = pilihBannerBeranda(
+                tautkanAkun = uiState.perluTautkanAkun || uiState.anonimBelumTerkirim,
+                izinNotifikasiKurang = !notificationPermissionGranted,
+                ajakanIkut = uiState.tampilKartuIkut,
+                lengkapiProfil = uiState.tampilLengkapiProfil,
+                tampilBannerLokasi = showLocationPermissionBanner,
+                izinLokasiAda = locationPermissionGranted,
+                tawarkanPilihKota = uiState.tawarkanPilihKota,
+                jadwalPerkiraan = uiState.jadwalPerkiraan
+            )
+            if (banner != null) item(key = "banner_${banner.name}") {
+                when (banner) {
+                    BannerBeranda.TAUTKAN_AKUN ->
+                        com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun)
+                    BannerBeranda.IZIN_NOTIFIKASI -> PermissionBanner(
+                        icon = Icons.Filled.Notifications,
+                        text = stringResource(R.string.notification_permission_banner_text),
+                        buttonText = stringResource(R.string.notification_permission_action),
+                        onClick = onRequestNotificationPermission
+                    )
+                    BannerBeranda.IKUT_PENELITIAN -> com.islami.Aha.ui.home.components.AjakanPenelitianBanner(
+                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian,
+                        perluAkun = uiState.ajakanPerluAkun
+                    )
+                    BannerBeranda.LENGKAPI_PROFIL -> com.islami.Aha.ui.home.components.LengkapiProfilBanner(
+                        onLengkapi = onLengkapiProfil,
+                        konfirmasiGender = uiState.konfirmasiGender != null,
+                        onNanti = onTundaLengkapiProfil
+                    )
+                    BannerBeranda.LOKASI_ATAU_KOTA -> com.islami.Aha.ui.home.components.BannerLokasiAtauKota(
                         onIzinkanLokasi = onRequestLocationPermission,
                         onPilihKota = onPilihKotaJadwal,
                         onLewati = if (uiState.tawarkanPilihKota) onLewatiPilihKota else null
                     )
-                }
-            } else
-            // P2.1: tanpa lokasi & kota: tawarkan pilih kota sekali; selama jadwal perkiraan, banner kecil.
-            if (uiState.tawarkanPilihKota) {
-                item(key = "pilih_kota_jadwal") {
-                    com.islami.Aha.ui.home.components.TawaranPilihKota(onPilih = onPilihKotaJadwal, onLewati = onLewatiPilihKota)
-                }
-            } else if (uiState.jadwalPerkiraan) {
-                item(key = "jadwal_perkiraan") {
-                    com.islami.Aha.ui.home.components.BannerJadwalPerkiraan(onPilihKota = onPilihKotaJadwal)
-                }
-            }
-
-            // Permission banners
-            if (showLocationPermissionBanner && !locationPermissionGranted && !gabungLokasiKota) {
-                item {
-                    PermissionBanner(
+                    // P2.1: tanpa lokasi & kota: tawarkan pilih kota sekali; selama jadwal perkiraan, banner kecil.
+                    BannerBeranda.PILIH_KOTA -> com.islami.Aha.ui.home.components.TawaranPilihKota(
+                        onPilih = onPilihKotaJadwal, onLewati = onLewatiPilihKota
+                    )
+                    BannerBeranda.JADWAL_PERKIRAAN ->
+                        com.islami.Aha.ui.home.components.BannerJadwalPerkiraan(onPilihKota = onPilihKotaJadwal)
+                    BannerBeranda.IZIN_LOKASI -> PermissionBanner(
                         icon = Icons.Filled.LocationOn,
                         text = stringResource(R.string.home_location_permission_banner_text),
                         buttonText = stringResource(R.string.home_location_permission_button),
@@ -698,45 +733,13 @@ fun HomeScreenContent(
                     )
                 }
             }
-            if (!notificationPermissionGranted) {
-                item {
-                    PermissionBanner(
-                        icon = Icons.Filled.Notifications,
-                        text = stringResource(R.string.notification_permission_banner_text),
-                        buttonText = stringResource(R.string.notification_permission_action),
-                        onClick = onRequestNotificationPermission
-                    )
-                }
-            }
+            // Status sinkron bukan ajakan: tetap tampil bila ada.
             if (uiState.showSyncNotice) {
                 item {
                     SyncStatusBanner(
                         message = uiState.syncNoticeMessage.ifBlank {
                             stringResource(R.string.offline_sync_notice_default)
                         }
-                    )
-                }
-            }
-
-            if (uiState.tampilKartuIkut) {
-                item {
-                    com.islami.Aha.ui.home.components.AjakanPenelitianBanner(
-                        jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian,
-                        perluAkun = uiState.ajakanPerluAkun
-                    )
-                }
-            }
-
-            if (uiState.perluTautkanAkun || uiState.anonimBelumTerkirim) {
-                item { com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun) }
-            }
-
-            if (uiState.tampilLengkapiProfil) {
-                item {
-                    com.islami.Aha.ui.home.components.LengkapiProfilBanner(
-                        onLengkapi = onLengkapiProfil,
-                        konfirmasiGender = uiState.konfirmasiGender != null,
-                        onNanti = onTundaLengkapiProfil
                     )
                 }
             }

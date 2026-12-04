@@ -79,6 +79,7 @@ fun ProfileHeader(
     totalHabits: Int,
     totalCompleted: Int,
     currentStreak: Int,
+    rekorBerturut: Int = 0,
     isSavingAvatar: Boolean = false,
     onSettingsClick: () -> Unit,
     onLoginClick: () -> Unit,
@@ -130,7 +131,17 @@ fun ProfileHeader(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
             AngkaHeader("$totalHabits", "Kebiasaan aktif", Color.White, Modifier.weight(1f))
             AngkaHeader("$totalCompleted", "Total dicatat", Color.White, Modifier.weight(1f))
-            AngkaHeader("$currentStreak", "Hari berturut", Emas, Modifier.weight(1f))
+            // 1.3.1: bukan "0" yang terasa seperti nilai jelek; rekor tetap terlihat setelah hitungan putus.
+            AngkaHeader(
+                if (currentStreak == 0) "Mulai" else "$currentStreak",
+                when {
+                    currentStreak == 0 && rekorBerturut > 0 -> "hari ini · rekor $rekorBerturut"
+                    currentStreak == 0 -> "hari ini"
+                    rekorBerturut > currentStreak -> "Hari berturut · rekor $rekorBerturut"
+                    else -> "Hari berturut"
+                },
+                Emas, Modifier.weight(1f)
+            )
         }
     }
 }

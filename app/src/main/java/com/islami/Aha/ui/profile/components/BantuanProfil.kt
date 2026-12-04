@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.HorizontalDivider
@@ -31,7 +32,7 @@ import androidx.compose.ui.unit.sp
 
 /** 1.3.1: "Bantuan" di Profil: buka lagi tutorial, dan beri ulasan di Play Store (atas kemauan pengguna). */
 @Composable
-fun BantuanProfil(onBukaTutorial: () -> Unit, onBeriUlasan: () -> Unit) {
+fun BantuanProfil(onBukaTutorial: () -> Unit, onBeriUlasan: () -> Unit, onKirimMasukan: () -> Unit = {}) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Bantuan", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         Column(
@@ -43,6 +44,8 @@ fun BantuanProfil(onBukaTutorial: () -> Unit, onBeriUlasan: () -> Unit) {
             BarisBantuan(Icons.Rounded.MenuBook, "Cara memakai Aha", "Putar lagi panduan di Beranda", onBukaTutorial)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             BarisBantuan(Icons.Rounded.StarOutline, "Beri ulasan di Play Store", "Masukanmu membantu Aha berkembang", onBeriUlasan)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            BarisBantuan(Icons.Rounded.MailOutline, "Kirim masukan", "Ada yang kurang nyaman? Ceritakan langsung", onKirimMasukan)
         }
     }
 }

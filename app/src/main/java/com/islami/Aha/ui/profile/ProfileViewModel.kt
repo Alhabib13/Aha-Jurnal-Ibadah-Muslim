@@ -46,6 +46,8 @@ data class ProfileUiState(
     val totalHabits: Int = 0,
     val totalCompleted: Int = 0,
     val currentStreak: Int = 0,
+    /** 1.3.1: rekor hari berturut (aturan yang sama dengan [currentStreak]). */
+    val rekorBerturut: Int = 0,
     val sholatCount: Int = 0,
     val puasaCount: Int = 0,
     val dzikirCount: Int = 0,
@@ -185,6 +187,10 @@ class ProfileViewModel @Inject constructor(
                         totalHabits = totalHabits,
                         totalCompleted = historicalTotal,
                         currentStreak = currentStreak,
+                        rekorBerturut = com.islami.Aha.util.HariBerturut.rekor(
+                            com.islami.Aha.util.HariBerturut.tanggal(completionDates),
+                            com.islami.Aha.util.HariBerturut.tanggal(haidhDates)
+                        )?.first ?: 0,
                         sholatCount = sholatCount,
                         puasaCount = puasaCount,
                         dzikirCount = activityStats.countDzikirHabits(),
@@ -197,24 +203,11 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    private fun calculateCurrentStreak(distinctDatesDesc: List<String>, haidhDates: Set<String>): Int {
-        if (distinctDatesDesc.isEmpty() && haidhDates.isEmpty()) return 0
-        val dateSet = distinctDatesDesc.toSet()
-        var cursor = java.time.LocalDate.now()
-        var streak = 0
-        
-        if (!dateSet.contains(cursor.toString()) && !haidhDates.contains(cursor.toString())) {
-            cursor = cursor.minusDays(1)
-        }
-        
-        while (dateSet.contains(cursor.toString()) || haidhDates.contains(cursor.toString())) {
-            if (dateSet.contains(cursor.toString())) {
-                streak++ 
-            }
-            cursor = cursor.minusDays(1)
-        }
-        return streak
-    }
+    private fun calculateCurrentStreak(distinctDatesDesc: List<String>, haidhDates: Set<String>): Int =
+        com.islami.Aha.util.HariBerturut.sekarang(
+            com.islami.Aha.util.HariBerturut.tanggal(distinctDatesDesc),
+            com.islami.Aha.util.HariBerturut.tanggal(haidhDates)
+        )
 
     private fun getCurrentUserInfo(): UserInfo {
         val isLoggedIn = authRepository.isLoggedIn ||

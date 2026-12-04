@@ -122,6 +122,8 @@ data class HomeUiState(
     val ajakanSheet: AjakanPenelitian? = null,
     /** 1.3.1: buka jendela ulasan Google Play (sekali saja). */
     val mintaUlasan: Boolean = false,
+    /** 1.3.1: sambutan saat catatan pertama tersimpan. */
+    val sambutanPertama: Boolean = false,
     /** Paket 3: ikut penelitian tetapi belum berakun Google/email -> kartu "Tautkan akun". */
     val perluTautkanAkun: Boolean = false,
     /** Paket 3: dialog sekali setelah menyetujui penelitian tanpa akun. */

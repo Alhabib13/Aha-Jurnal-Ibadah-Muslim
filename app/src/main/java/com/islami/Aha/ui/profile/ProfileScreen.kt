@@ -127,7 +127,8 @@ fun ProfileScreen(
         onNavigateToLogin = onNavigateToLogin,
         onEditProfileClick = { showEditProfileModal = true },
         onBukaTutorial = onBukaTutorial,
-        onBeriUlasan = { com.islami.Aha.util.UlasanAha.bukaDiPlayStore(context) }
+        onBeriUlasan = { com.islami.Aha.util.UlasanAha.bukaDiPlayStore(context) },
+        onKirimMasukan = { com.islami.Aha.util.UlasanAha.kirimMasukan(context) }
     )
 
     if (showEditProfileModal) {
@@ -169,7 +170,8 @@ fun ProfileScreenContent(
     onNavigateToLogin: () -> Unit,
     onEditProfileClick: () -> Unit = {},
     onBukaTutorial: () -> Unit = {},
-    onBeriUlasan: () -> Unit = {}
+    onBeriUlasan: () -> Unit = {},
+    onKirimMasukan: () -> Unit = {}
 ) {
     var lihatSemuaJejak by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -197,6 +199,7 @@ fun ProfileScreenContent(
                                 totalHabits = uiState.totalHabits,
                                 totalCompleted = uiState.totalCompleted,
                                 currentStreak = uiState.currentStreak,
+                                rekorBerturut = uiState.rekorBerturut,
                                 isSavingAvatar = uiState.isSavingAvatar,
                                 onSettingsClick = onNavigateToSettings,
                                 onLoginClick = onNavigateToLogin,
@@ -219,7 +222,8 @@ fun ProfileScreenContent(
                         item {
                             com.islami.Aha.ui.profile.components.BantuanProfil(
                                 onBukaTutorial = onBukaTutorial,
-                                onBeriUlasan = onBeriUlasan
+                                onBeriUlasan = onBeriUlasan,
+                                onKirimMasukan = onKirimMasukan
                             )
                         }
                     }

@@ -268,20 +268,11 @@ class StatisticViewModel @Inject constructor(
     private fun getCurrentDateFormatted(): String =
         SimpleDateFormat("EEEE, d MMMM yyyy", idLocale).format(Date())
 
-    private fun calculateCurrentStreak(distinctDatesDesc: List<String>, haidhDates: Set<String>): Int {
-        if (distinctDatesDesc.isEmpty() && haidhDates.isEmpty()) return 0
-        val dateSet = distinctDatesDesc.toSet()
-        var cursor = LocalDate.now()
-        var streak = 0
-        if (!dateSet.contains(cursor.toString()) && !haidhDates.contains(cursor.toString())) {
-            cursor = cursor.minusDays(1)
-        }
-        while (dateSet.contains(cursor.toString()) || haidhDates.contains(cursor.toString())) {
-            if (dateSet.contains(cursor.toString())) streak++
-            cursor = cursor.minusDays(1)
-        }
-        return streak
-    }
+    private fun calculateCurrentStreak(distinctDatesDesc: List<String>, haidhDates: Set<String>): Int =
+        com.islami.Aha.util.HariBerturut.sekarang(
+            com.islami.Aha.util.HariBerturut.tanggal(distinctDatesDesc),
+            com.islami.Aha.util.HariBerturut.tanggal(haidhDates)
+        )
 
     fun onDayClicked(dateKey: String) {
         _selectedPastDate.value = dateKey

@@ -55,25 +55,12 @@ internal fun tanggalSatuanCatatan(records: List<HabitCompletionRecord>, aktivita
     return (records.map { it.dateKey } + dzikir + harian).sorted()
 }
 
-/** Rentang hari berturut terpanjang (hari Mode Cuti menyambung tapi tidak dihitung): (panjang, tanggal akhir). */
-internal fun rekorBerturut(tanggalAktif: Set<String>, tanggalCuti: Set<String>): Pair<Int, String>? {
-    val hari = tanggalAktif.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
-    if (hari.isEmpty()) return null
-    var terbaik = 0 to ""
-    var panjang = 0
-    var sebelumnya: LocalDate? = null
-    for (d in hari) {
-        val sambung = sebelumnya?.let { prev ->
-            var c = prev.plusDays(1)
-            while (c < d && c.toString() in tanggalCuti) c = c.plusDays(1)
-            c == d
-        } ?: false
-        panjang = if (sambung) panjang + 1 else 1
-        if (panjang > terbaik.first) terbaik = panjang to d.toString()
-        sebelumnya = d
-    }
-    return terbaik
-}
+/** Rentang hari berturut terpanjang (aturan [com.islami.Aha.util.HariBerturut]): (panjang, tanggal akhir). */
+internal fun rekorBerturut(tanggalAktif: Set<String>, tanggalCuti: Set<String>): Pair<Int, String>? =
+    com.islami.Aha.util.HariBerturut.rekor(
+        com.islami.Aha.util.HariBerturut.tanggal(tanggalAktif),
+        com.islami.Aha.util.HariBerturut.tanggal(tanggalCuti)
+    )?.let { (n, akhir) -> n to akhir.toString() }
 
 fun susunJejak(
     records: List<HabitCompletionRecord>,

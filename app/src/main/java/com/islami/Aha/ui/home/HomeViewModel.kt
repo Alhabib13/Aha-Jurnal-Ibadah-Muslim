@@ -158,6 +158,7 @@ class HomeViewModel @Inject constructor(
         /** Kartu "Ikut penelitian" disembunyikan sampai hari ini ("Nanti" di kartu = 7 hari). */
         private const val KEY_AJAKAN_KARTU_DITUNDA = "ajakan_penelitian_kartu_ditunda_sampai"
         /** Bottom sheet ajakan: berapa kali sudah tampil, dan disembunyikan sampai hari ini. */
+        private const val KEY_SAMBUTAN_PERTAMA = "sambutan_pertama_v1"
         private const val KEY_AJAKAN_SHEET_JUMLAH = "ajakan_penelitian_sheet_jumlah"
         private const val KEY_AJAKAN_SHEET_DITUNDA = "ajakan_penelitian_sheet_ditunda_sampai"
         /** Bottom sheet ajakan paling banyak muncul sekian kali; setelah itu hanya kartu. */
@@ -1317,7 +1318,10 @@ class HomeViewModel @Inject constructor(
      * ajakan dan belum melewati batas (tampil di layar setelah pertanyaan sholat lain selesai).
      */
     private fun setelahMencentang() {
-        if (siapkanAjakanSheet()) return
+        val adaSheet = siapkanAjakanSheet()
+        // Sheet ajakan sudah menyambut ("satu ibadah tercatat"): sambutan cukup ditandai, tidak ditampilkan.
+        cekSambutanPertama(tampilkan = !adaSheet)
+        if (adaSheet) return
         cekMintaUlasan()
     }
 
@@ -1336,6 +1340,19 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(ajakanSheet = jenis) }
         return true
     }
+
+    /** 1.3.1: sambutan kecil sekali saja saat catatan pertama tersimpan (pengguna lama tidak melihatnya). */
+    private fun cekSambutanPertama(tampilkan: Boolean) {
+        if (sharedPreferences.getBoolean(KEY_SAMBUTAN_PERTAMA, false)) return
+        viewModelScope.launch {
+            val total = appDatabase.habitCompletionDao().getTotalCompletionCount()
+            if (total == 0) return@launch
+            sharedPreferences.edit().putBoolean(KEY_SAMBUTAN_PERTAMA, true).apply()
+            if (total == 1 && tampilkan) _uiState.update { it.copy(sambutanPertama = true) }
+        }
+    }
+
+    fun sambutanPertamaTampil() = _uiState.update { it.copy(sambutanPertama = false) }
 
     /** 1.3.1: ajakan ulasan Google Play sekali saja, setelah [UlasanAha.HARI_AKTIF_MIN] hari aktif. */
     private fun cekMintaUlasan() {

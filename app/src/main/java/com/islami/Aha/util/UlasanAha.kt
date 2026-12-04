@@ -45,6 +45,25 @@ object UlasanAha {
         }
     }
 
+    /** Alamat kontak yang sama dengan di kebijakan privasi (docs/privacy-policy.html). */
+    const val EMAIL_MASUKAN = "alhabib.husein13@gmail.com"
+
+    /**
+     * 1.3.1: "Kirim masukan" dari Profil › Bantuan. Membuka aplikasi email dengan versi Aha dan Android
+     * terisi (tanpa data pribadi), supaya kita tahu apa yang membuat pengguna kurang nyaman.
+     */
+    fun kirimMasukan(context: Context) {
+        val versi = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "-"
+        val isi = "\n\n---\nAha $versi · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+        val subjek = context.getString(com.islami.Aha.R.string.masukan_subjek)
+        val uri = Uri.parse("mailto:$EMAIL_MASUKAN?subject=${Uri.encode(subjek)}&body=${Uri.encode(isi)}")
+        try {
+            context.startActivity(Intent(Intent.ACTION_SENDTO, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "Tidak ada aplikasi email. Kirim ke $EMAIL_MASUKAN", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     /** Dari Profil (atas kemauan pengguna): buka halaman Aha di Play Store. */
     fun bukaDiPlayStore(context: Context) {
         val pkg = context.packageName
