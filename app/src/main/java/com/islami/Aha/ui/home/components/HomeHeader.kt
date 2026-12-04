@@ -14,6 +14,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -292,6 +296,10 @@ private fun KartuModeCuti(jadwal: List<JadwalWaktu>) {
 @Composable
 private fun BarisJadwal(jadwal: List<JadwalWaktu>, redup: Boolean) {
     if (jadwal.isEmpty()) return
+    // 1.3.1: huruf besar (HP dengan ukuran font dibesarkan) memotong "Maghrib" jadi "Maghri". Nama dan jam
+    // mengecil bersama (satu skala untuk ketujuh kolom) sampai muat, bukan terpotong.
+    var skalaNama by remember { mutableStateOf(1f) }
+    var skalaJam by remember { mutableStateOf(1f) }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         jadwal.forEach { w ->
             val sorot = w.sekarang && !redup
@@ -312,10 +320,12 @@ private fun BarisJadwal(jadwal: List<JadwalWaktu>, redup: Boolean) {
             ) {
                 Text(
                     w.nama,
-                    fontSize = 10.sp,
+                    fontSize = (10f * skalaNama).sp,
                     fontWeight = if (sorot) FontWeight.Bold else FontWeight.Normal,
                     color = if (sorot) Emas else TeksRedup,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = { if (it.didOverflowWidth && skalaNama > 0.7f) skalaNama -= 0.05f }
                 )
                 Text(
                     w.jam,
@@ -327,7 +337,9 @@ private fun BarisJadwal(jadwal: List<JadwalWaktu>, redup: Boolean) {
                         redup -> Color.White.copy(alpha = 0.7f)
                         else -> Color.White
                     },
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = { if (it.didOverflowWidth && skalaJam > 0.7f) skalaJam -= 0.05f }
                 )
             }
         }

@@ -241,10 +241,12 @@ private fun BarisPengingat(
             .background(MaterialTheme.colorScheme.surface)
             .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
     ) {
-        Column(Modifier.width(62.dp)) {
+        // 1.3.1: lebar minimum, bukan tetap: dengan ukuran huruf besar jam dulu terbelah ("04.2" / "3").
+        Column(Modifier.widthIn(min = 62.dp).padding(end = 8.dp)) {
             Text(
                 jamTitik(jam) ?: "--.--",
                 fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 1, softWrap = false,
                 color = if (menyala && jam != null) warnaJam.teks() else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

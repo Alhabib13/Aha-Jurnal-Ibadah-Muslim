@@ -136,7 +136,7 @@ fun HomeHabitItem(
     }
 
     // Waktu sholat yang sedang berjalan diberi bingkai emas.
-    val isCurrentPrayer = isCurrentPrayerTime(habit.time, currentTime) && !habit.isCompleted && !tertinggal
+    val isCurrentPrayer = isCurrentPrayerTime(habit.time, currentTime) && !habit.isCompleted && !tertinggal && !terkunci && !udzur
     val hijau = Color(0xFF14A87D)
     val emas = Color(0xFFF2C66D)
     val shape = RoundedCornerShape(16.dp)
@@ -264,6 +264,7 @@ fun HomeHabitItem(
  * Baris aksi kecil di kartu sholat wajib: "Tertinggal" (setelah waktunya masuk), tanda tertinggal
  * yang bisa dibatalkan, dan di hari Jumat (laki-laki) pilihan Jumat <-> Dzuhur.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AksiSholatWajib(
     habit: Habit,
@@ -278,7 +279,12 @@ private fun AksiSholatWajib(
     var konfirmasiGanti by remember { mutableStateOf(false) }
     val bisaTertinggal = onTertinggal != null && !habit.isCompleted && !tertinggal && waktuSudahMasuk(habit.time, currentTime)
     if (!bisaTertinggal && !tertinggal && opsiJumat == null) return
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // 1.3.1: FlowRow supaya "Ganti Dzuhur" turun ke baris baru di layar sempit/huruf besar (dulu terpotong).
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(top = 4.dp)
+    ) {
         if (tertinggal || bisaTertinggal) {
             Box(if (sasaranTur) Modifier.sasaranTur(com.islami.Aha.ui.components.TurAha.TERTINGGAL) else Modifier) {
                 TombolTertinggal(aktif = tertinggal, onTandai = { onTertinggal?.invoke() }, onBatal = onBatalTertinggal)
@@ -416,7 +422,7 @@ private fun TombolTertinggal(aktif: Boolean, onTandai: () -> Unit, onBatal: () -
             Icon(Icons.Default.Close, contentDescription = null, tint = warnaTeks, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text(if (aktif) "Tertinggal" else "Tandai tertinggal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warnaTeks)
+        Text(if (aktif) "Tertinggal" else "Tandai tertinggal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warnaTeks, maxLines = 1, softWrap = false)
     }
 }
 
@@ -427,7 +433,7 @@ private fun AksiKecil(label: String, onClick: () -> Unit) {
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         modifier = Modifier.height(30.dp)
     ) {
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 
