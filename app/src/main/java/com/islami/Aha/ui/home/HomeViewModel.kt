@@ -165,6 +165,8 @@ class HomeViewModel @Inject constructor(
         const val AJAKAN_SHEET_MAKS = 3
         /** "Nanti saja" (atau menutup sheet) menunda sekian hari. */
         const val AJAKAN_SHEET_TUNDA_HARI = 3L
+        /** 1.3.1: sheet ajakan ikut penelitian baru muncul setelah sekian hari aktif (kartu di Beranda tetap sejak awal). */
+        const val AJAKAN_SHEET_HARI_AKTIF_MIN = 5
 
         /**
          * Ajakan penelitian untuk pengguna ini, atau null: belum memutuskan (dan umurnya tidak diketahui
@@ -178,8 +180,8 @@ class HomeViewModel @Inject constructor(
         }
 
         /** Bottom sheet boleh muncul? Belum [AJAKAN_SHEET_MAKS] kali dan tidak sedang ditunda. */
-        fun bolehTampilSheet(jumlah: Int, ditundaSampai: Long, hariIni: Long): Boolean =
-            jumlah < AJAKAN_SHEET_MAKS && hariIni >= ditundaSampai
+        fun bolehTampilSheet(jumlah: Int, ditundaSampai: Long, hariIni: Long, hariAktif: Int = AJAKAN_SHEET_HARI_AKTIF_MIN): Boolean =
+            jumlah < AJAKAN_SHEET_MAKS && hariIni >= ditundaSampai && hariAktif >= AJAKAN_SHEET_HARI_AKTIF_MIN
         private const val KEY_PRAYER_TIME_SOURCE = "prayer_time_source"
         private const val KEY_PRAYER_TIME_LAST_SYNC_AT = "prayer_time_last_sync_at"
         private const val PRAYER_TIME_SOURCE_DEFAULT = "DEFAULT"
@@ -1318,20 +1320,33 @@ class HomeViewModel @Inject constructor(
      * ajakan dan belum melewati batas (tampil di layar setelah pertanyaan sholat lain selesai).
      */
     private fun setelahMencentang() {
-        val adaSheet = siapkanAjakanSheet()
-        // Sheet ajakan sudah menyambut ("satu ibadah tercatat"): sambutan cukup ditandai, tidak ditampilkan.
-        cekSambutanPertama(tampilkan = !adaSheet)
-        if (adaSheet) return
-        cekMintaUlasan()
+        viewModelScope.launch {
+            val hariAktif = hitungHariAktif()
+            val adaSheet = siapkanAjakanSheet(hariAktif)
+            // Sheet ajakan sudah menyambut ("sudah 5 hari kamu mencatat"): sambutan cukup ditandai, tidak ditampilkan.
+            cekSambutanPertama(tampilkan = !adaSheet)
+            if (adaSheet) return@launch
+            cekMintaUlasan(hariAktif)
+        }
+    }
+
+    /** Hari berbeda yang punya catatan ibadah dalam [UlasanAha.JENDELA_HARI] hari terakhir. */
+    private suspend fun hitungHariAktif(): Int {
+        val hariIni = java.time.LocalDate.now()
+        return appDatabase.habitCompletionDao()
+            .getRecordsBetween(hariIni.minusDays(UlasanAha.JENDELA_HARI).toString(), hariIni.toString())
+            .map { it.dateKey }.toSet().size
     }
 
     /** true bila bottom sheet ajakan penelitian disiapkan (atau sudah ada) kali ini. */
-    private fun siapkanAjakanSheet(): Boolean {
+    private fun siapkanAjakanSheet(hariAktif: Int): Boolean {
         val jenis = _uiState.value.ajakanPenelitian ?: return false
         if (_uiState.value.ajakanSheet != null) return true
         val hariIni = java.time.LocalDate.now().toEpochDay()
         val jumlah = sharedPreferences.getInt(KEY_AJAKAN_SHEET_JUMLAH, 0)
-        if (!bolehTampilSheet(jumlah, sharedPreferences.getLong(KEY_AJAKAN_SHEET_DITUNDA, 0L), hariIni)) return false
+        // Hanya ajakan IKUT yang menunggu 5 hari aktif; melengkapi umur peserta tidak perlu menunggu.
+        val aktifCukup = if (jenis == AjakanPenelitian.IKUT) hariAktif else AJAKAN_SHEET_HARI_AKTIF_MIN
+        if (!bolehTampilSheet(jumlah, sharedPreferences.getLong(KEY_AJAKAN_SHEET_DITUNDA, 0L), hariIni, aktifCukup)) return false
         // Dihitung saat disiapkan; apa pun jawabannya, sheet berikutnya paling cepat 3 hari lagi.
         sharedPreferences.edit()
             .putInt(KEY_AJAKAN_SHEET_JUMLAH, jumlah + 1)
@@ -1355,16 +1370,12 @@ class HomeViewModel @Inject constructor(
     fun sambutanPertamaTampil() = _uiState.update { it.copy(sambutanPertama = false) }
 
     /** 1.3.1: ajakan ulasan Google Play sekali saja, setelah [UlasanAha.HARI_AKTIF_MIN] hari aktif. */
-    private fun cekMintaUlasan() {
+    private fun cekMintaUlasan(hariAktif: Int) {
         if (_uiState.value.mintaUlasan || UlasanAha.sudahDiminta(context)) return
-        viewModelScope.launch {
-            val hariIni = java.time.LocalDate.now()
-            val hariAktif = appDatabase.habitCompletionDao()
-                .getRecordsBetween(hariIni.minusDays(UlasanAha.JENDELA_HARI).toString(), hariIni.toString())
-                .map { it.dateKey }.toSet().size
-            if (UlasanAha.perluMinta(UlasanAha.sudahDiminta(context), hariAktif)) {
-                _uiState.update { it.copy(mintaUlasan = true) }
-            }
+        // Jangan berdekatan dengan sheet ajakan penelitian: tunggu jeda sheet (3 hari) selesai.
+        if (java.time.LocalDate.now().toEpochDay() < sharedPreferences.getLong(KEY_AJAKAN_SHEET_DITUNDA, 0L)) return
+        if (UlasanAha.perluMinta(UlasanAha.sudahDiminta(context), hariAktif)) {
+            _uiState.update { it.copy(mintaUlasan = true) }
         }
     }
 

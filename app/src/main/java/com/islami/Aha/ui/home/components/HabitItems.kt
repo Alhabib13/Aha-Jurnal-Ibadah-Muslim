@@ -1,5 +1,7 @@
 package com.islami.Aha.ui.home.components
 
+import androidx.compose.foundation.layout.Box
+import com.islami.Aha.ui.components.sasaranTur
 import com.islami.Aha.ui.theme.teks
 
 import androidx.compose.material3.MaterialTheme
@@ -118,7 +120,9 @@ fun HomeHabitItem(
     /** Paket 2: waktu sholat ini udzur (Mode Cuti): terkunci tanpa tombol apa pun. */
     udzur: Boolean = false,
     /** P1: "HH.MM" jendela waktunya terbuka (kartu terkunci); null = tidak ditampilkan. */
-    terbukaPukul: String? = null
+    terbukaPukul: String? = null,
+    /** 1.3.1: kartu yang dijelaskan tur Beranda (tombol Tertinggal dan lonceng ikut disorot). */
+    sasaranTur: Boolean = false
 ) {
     val completionStateDescription = if (habit.isCompleted) {
         stringResource(R.string.home_completed_cd)
@@ -231,7 +235,8 @@ fun HomeHabitItem(
                 onTertinggal = onTertinggal,
                 onBatalTertinggal = onBatalTertinggal,
                 opsiJumat = opsiJumat,
-                onGantiTengahHari = onGantiTengahHari
+                onGantiTengahHari = onGantiTengahHari,
+                sasaranTur = sasaranTur
             )
             if (habit.isCompleted && onCaraSholat != null) {
                 PilihCaraSholat(cara = caraSholat, onPilih = onCaraSholat)
@@ -240,7 +245,10 @@ fun HomeHabitItem(
                 TombolDzikirSetelah(dzikirSetelah.dicatat, dzikirSetelah.bisaDiubah, onDzikirSetelah, susulan = dzikirSetelah.susulan)
             }
         }
-        IconButton(onClick = onToggleReminder) {
+        IconButton(
+            onClick = onToggleReminder,
+            modifier = if (sasaranTur) Modifier.sasaranTur(com.islami.Aha.ui.components.TurAha.LONCENG) else Modifier
+        ) {
             Icon(
                 imageVector = if (habit.isReminderEnabled) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
                 contentDescription = reminderStateDescription,
@@ -264,14 +272,17 @@ private fun AksiSholatWajib(
     onTertinggal: (() -> Unit)?,
     onBatalTertinggal: () -> Unit,
     opsiJumat: Boolean?,
-    onGantiTengahHari: (Boolean) -> Unit
+    onGantiTengahHari: (Boolean) -> Unit,
+    sasaranTur: Boolean = false
 ) {
     var konfirmasiGanti by remember { mutableStateOf(false) }
     val bisaTertinggal = onTertinggal != null && !habit.isCompleted && !tertinggal && waktuSudahMasuk(habit.time, currentTime)
     if (!bisaTertinggal && !tertinggal && opsiJumat == null) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (tertinggal || bisaTertinggal) {
-            TombolTertinggal(aktif = tertinggal, onTandai = { onTertinggal?.invoke() }, onBatal = onBatalTertinggal)
+            Box(if (sasaranTur) Modifier.sasaranTur(com.islami.Aha.ui.components.TurAha.TERTINGGAL) else Modifier) {
+                TombolTertinggal(aktif = tertinggal, onTandai = { onTertinggal?.invoke() }, onBatal = onBatalTertinggal)
+            }
         }
         when (opsiJumat) {
             true -> AksiKecil("Tidak Jumat? Ganti Dzuhur") {

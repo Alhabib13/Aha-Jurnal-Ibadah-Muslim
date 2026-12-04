@@ -896,7 +896,8 @@ fun HomeScreenContent(
                         dzikirSetelah = uiState.dzikirSetelah(habit),
                         udzur = uiState.udzur(habit),
                         onDzikirSetelah = { catat -> onDzikirSetelahSholat(habit, catat) },
-                        terbukaPukul = uiState.terbukaPukul(habit)
+                        terbukaPukul = uiState.terbukaPukul(habit),
+                        sasaranTur = asliHabit.id == sasaranKartu
                     )
                 }
                 // User-added sunnah habits (from AddHabitScreen)

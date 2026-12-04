@@ -164,7 +164,7 @@ fun AjakanPenelitianSheet(
                 Icon(Icons.Rounded.VolunteerActivism, contentDescription = null, tint = GoldMuted, modifier = Modifier.size(30.dp))
             }
             Text(
-                if (jenis == AjakanPenelitian.IKUT) "MasyaAllah, satu ibadah tercatat. Mau sekalian bantu penelitian?" else teks.judul,
+                if (jenis == AjakanPenelitian.IKUT) "MasyaAllah, sudah 5 hari kamu mencatat ibadah. Mau sekalian bantu penelitian?" else teks.judul,
                 fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold
             )
             Text(teks.isi, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

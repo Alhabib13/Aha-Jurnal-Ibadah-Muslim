@@ -387,7 +387,7 @@
     <string name="widget_sedang_deskripsi">Sholat berikutnya dan lima waktu hari ini. Ukurannya bisa diubah.</string>
 
     <!-- 1.3.1: tur coach mark di Beranda -->
-    <string name="tur_penanda">PANDUAN · %1$d/%2$d</string>
+    <string name="tur_penanda">%1$d/%2$d</string>
     <string name="tur_lewati">Lewati</string>
     <string name="tur_lanjut">Lanjut</string>
     <string name="tur_selesai">Mulai pakai Aha</string>
@@ -396,14 +396,26 @@
     <string name="tur_kategori_judul">Pilih jenis ibadah</string>
     <string name="tur_kategori_isi">Sholat, puasa, dzikir, dan tilawah ada di sini. Ketuk untuk berpindah.</string>
     <string name="tur_kartu_judul">Centang setelah sholat</string>
-    <string name="tur_kartu_isi">Ketuk kartu ini setelah kamu sholat, lalu pilih Sendiri atau Berjamaah. Kartu terbuka saat waktunya masuk. Terlewat? Tekan \"Tandai tertinggal\" dan pilih alasannya.</string>
+    <string name="tur_kartu_isi">Ketuk kartu ini setelah kamu sholat. Kartu terbuka saat waktunya masuk. Setelah dicentang, pilih Sendiri, Jamaah rumah, atau Jamaah masjid.</string>
     <string name="tur_tambah_judul">Tambah ibadah</string>
     <string name="tur_tambah_isi">Tambahkan sholat sunnah, puasa sunnah, atau dzikir yang biasa kamu amalkan.</string>
     <string name="tur_statistik_judul">Lihat perkembanganmu</string>
-    <string name="tur_statistik_isi">Kebiasaanmu dari minggu ke minggu ada di sini. Tanpa skor, pelan-pelan yang penting konsisten.</string>
-    <string name="tur_notifikasi_judul">Pengingat yang tenang</string>
-    <string name="tur_notifikasi_isi">Atur pengingat di sini. Saat adzan Aha mengingatkan, dan sekitar 25 menit kemudian bertanya \"Sudah sholat?\" tanpa suara. Jawab langsung dari notifikasi.</string>
+    <string name="tur_statistik_isi">Kebiasaanmu dari minggu ke minggu ada di sini. Satu hari terlewat tidak memutus hari berturutmu.</string>
+    <string name="tur_notifikasi_judul">Atur semua pengingat</string>
+    <string name="tur_notifikasi_isi">Pengingat sholat, puasa, dan dzikir, termasuk suara adzan, bisa diatur di sini.</string>
     <!-- 1.3.1: sambutan catatan pertama dan kirim masukan -->
     <string name="sambutan_catatan_pertama">Alhamdulillah, catatan pertamamu tersimpan. Sedikit demi sedikit, yang penting istiqamah.</string>
     <string name="masukan_subjek">Masukan untuk Aha</string>
+    <string name="tur_mulai">Mulai</string>
+    <string name="tur_kembali">Kembali</string>
+    <string name="tur_pembuka_judul">Assalamu\'alaikum, selamat datang di Aha</string>
+    <string name="tur_pembuka_isi">Kenalan sebentar, sekitar 30 detik. Kami tunjukkan bagian penting di Beranda supaya kamu langsung bisa mencatat ibadah.</string>
+    <string name="tur_jadwal_judul">Jadwal sholat hari ini</string>
+    <string name="tur_jadwal_isi">Hitung mundur ke sholat berikutnya ada di sini. Izinkan lokasi atau pilih kotamu agar jadwalnya tepat.</string>
+    <string name="tur_tertinggal_judul">Terlewat? Tandai saja</string>
+    <string name="tur_tertinggal_isi">Pilih alasannya. Tidak ada skor atau hukuman. Catatan yang jujur membantumu melihat pola kebiasaan.</string>
+    <string name="tur_lonceng_judul">Pengingat per sholat</string>
+    <string name="tur_lonceng_isi">Nyalakan atau matikan pengingat untuk sholat ini. Sekitar 25 menit setelah adzan, Aha bertanya \"Sudah sholat?\" tanpa suara. Jawab langsung dari notifikasi.</string>
+    <string name="tur_penutup_judul">Siap! Mulai dari sholat berikutnya</string>
+    <string name="tur_penutup_isi">Pelan-pelan, yang penting konsisten. Panduan ini bisa dibuka lagi kapan saja di Profil › Bantuan.</string>
 </resources>

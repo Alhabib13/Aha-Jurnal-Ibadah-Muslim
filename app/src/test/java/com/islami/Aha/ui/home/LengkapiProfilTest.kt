@@ -67,6 +67,10 @@ class LengkapiProfilTest {
         assertFalse(HomeViewModel.bolehTampilSheet(jumlah = 1, ditundaSampai = 103, hariIni = 102))
         assertTrue(HomeViewModel.bolehTampilSheet(jumlah = 2, ditundaSampai = 103, hariIni = 103))
         assertFalse(HomeViewModel.bolehTampilSheet(jumlah = 3, ditundaSampai = 0, hariIni = 200))
+        // 1.3.1: sheet ajakan baru muncul setelah 5 hari aktif.
+        assertFalse(HomeViewModel.bolehTampilSheet(jumlah = 0, ditundaSampai = 0, hariIni = 100, hariAktif = 1))
+        assertFalse(HomeViewModel.bolehTampilSheet(jumlah = 0, ditundaSampai = 0, hariIni = 100, hariAktif = 4))
+        assertTrue(HomeViewModel.bolehTampilSheet(jumlah = 0, ditundaSampai = 0, hariIni = 100, hariAktif = 5))
         assertEquals(3, HomeViewModel.AJAKAN_SHEET_MAKS)
         assertEquals(3L, HomeViewModel.AJAKAN_SHEET_TUNDA_HARI)
     }

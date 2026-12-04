@@ -212,6 +212,7 @@ private fun KartuWaktuSholat(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .sasaranTur(TurAha.JADWAL)
             .clip(RoundedCornerShape(22.dp))
             .background(PanelGelap)
             .padding(16.dp),
