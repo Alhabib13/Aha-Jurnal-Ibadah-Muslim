@@ -265,7 +265,7 @@
     <string name="notification_trigger_text_format">Waktunya %1$s</string>
     <string name="notification_summary_text">Ada pengingat ibadah aktif</string>
     <string name="add_habit_header_subtitle">Pilih ibadah dan atur pengingat sesuai targetmu</string>
-    <string name="splash_app_short_name">Islamic Tracker</string>
+    <string name="splash_app_short_name">Aha</string>
     <string name="splash_tagline">Pelacak Ibadah Islami</string>
     <string name="splash_subtagline">Catat, Pantau, Tingkatkan</string>
     <string name="splash_version_format">Versi %1$s</string>
