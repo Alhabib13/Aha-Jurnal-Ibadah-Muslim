@@ -158,7 +158,10 @@ fun SplashScreenContent() {
                 fontSize = 56.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimary,
-                letterSpacing = 2.sp
+                letterSpacing = 2.sp,
+                // "Islamic Tracker" terbagi dua baris di huruf 56sp: tetap di tengah dan tidak bertumpuk.
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                lineHeight = 62.sp
             )
 
             Spacer(modifier = Modifier.height(12.dp))

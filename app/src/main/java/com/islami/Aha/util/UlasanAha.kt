@@ -54,7 +54,7 @@ object UlasanAha {
      */
     fun kirimMasukan(context: Context) {
         val versi = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "-"
-        val isi = "\n\n---\nAha $versi · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+        val isi = "\n\n---\nIslamic Tracker $versi · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
         val subjek = context.getString(com.islami.Aha.R.string.masukan_subjek)
         val uri = Uri.parse("mailto:$EMAIL_MASUKAN?subject=${Uri.encode(subjek)}&body=${Uri.encode(isi)}")
         try {

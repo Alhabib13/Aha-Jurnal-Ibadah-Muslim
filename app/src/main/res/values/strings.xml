@@ -1,6 +1,6 @@
 ﻿<?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Aha</string>
+    <string name="app_name">Islamic Tracker</string>
     <string name="save_sunnah_worship">Simpan Ibadah Sunnah</string>
     <string name="category_heading">Kategori</string>
     <string name="select_worship_heading">Pilih Ibadah</string>
@@ -23,7 +23,7 @@
     <string name="common_save">Simpan</string>
     <string name="select_time">Pilih Waktu</string>
     <string name="auth_back">Kembali</string>
-    <string name="auth_logo_cd">Aha Logo</string>
+    <string name="auth_logo_cd">Islamic Tracker Logo</string>
     <string name="auth_login_welcome_title">Selamat Datang!</string>
     <string name="auth_login_welcome_subtitle">Masuk untuk melanjutkan perjalanan ibadah Anda</string>
     <string name="auth_email_label">Email</string>
@@ -265,7 +265,7 @@
     <string name="notification_trigger_text_format">Waktunya %1$s</string>
     <string name="notification_summary_text">Ada pengingat ibadah aktif</string>
     <string name="add_habit_header_subtitle">Pilih ibadah dan atur pengingat sesuai targetmu</string>
-    <string name="splash_app_short_name">Aha</string>
+    <string name="splash_app_short_name">Islamic Tracker</string>
     <string name="splash_tagline">Pelacak Ibadah Islami</string>
     <string name="splash_subtagline">Catat, Pantau, Tingkatkan</string>
     <string name="splash_version_format">Versi %1$s</string>
@@ -335,9 +335,9 @@
     <string name="statistic_no_history_desc">Lakukan ibadah hari ini agar catatanmu muncul di sini.</string>
     <string name="statistic_history_title">Riwayat Ibadah</string>
     <string name="statistic_history_empty">Tidak ada ibadah yang tercatat.</string>
-    <string name="settings_battery_opt_prompt">Silakan izinkan Aha agar dikecualikan dari penghematan baterai.</string>
+    <string name="settings_battery_opt_prompt">Silakan izinkan Islamic Tracker agar dikecualikan dari penghematan baterai.</string>
     <string name="settings_battery_already_optimal">Baterai sudah optimal! (Jika masih telat, silakan cari opsi Mulai Otomatis di pengaturan HP).</string>
-    <string name="settings_autostart_prompt">Silakan izinkan Aha untuk Mulai Otomatis (AutoStart).</string>
+    <string name="settings_autostart_prompt">Silakan izinkan Islamic Tracker untuk Mulai Otomatis (AutoStart).</string>
     <string name="settings_gender_male_active">Laki-laki (Jadwal Jumat Aktif)</string>
     <string name="settings_gender_female_active">Perempuan (Mode Cuti Aktif)</string>
     <string name="settings_gender_not_set">Belum Diatur</string>
@@ -383,14 +383,14 @@
     <string name="home_tutorial_step1">Klik tombol (+) untuk menambahkan target ibadah Fardhu atau Sunnah.</string>
     <string name="home_tutorial_step2">Centang saat ibadah selesai. Aktifkan Mode Cuti Haidh saat berhalangan agar rekor tidak terputus.</string>
     <string name="home_tutorial_step3">Pantau grafik perkembangan ibadahmu di menu Statistik.</string>
-    <string name="widget_sedang_nama">Aha · Sholat hari ini</string>
+    <string name="widget_sedang_nama">Islamic Tracker · Sholat hari ini</string>
     <string name="widget_sedang_deskripsi">Sholat berikutnya dan lima waktu hari ini. Ukurannya bisa diubah.</string>
 
     <!-- 1.3.1: tur coach mark di Beranda -->
     <string name="tur_penanda">%1$d/%2$d</string>
     <string name="tur_lewati">Lewati</string>
     <string name="tur_lanjut">Lanjut</string>
-    <string name="tur_selesai">Mulai pakai Aha</string>
+    <string name="tur_selesai">Mulai pakai Islamic Tracker</string>
     <string name="tur_mode_cuti_judul">Mode Cuti</string>
     <string name="tur_mode_cuti_isi">Saat haid atau nifas, ketuk tombol ini. Sholat dicatat udzur, tidak terhitung tertinggal, dan pengingat sholat berhenti sementara.</string>
     <string name="tur_kategori_judul">Pilih jenis ibadah</string>
@@ -405,17 +405,17 @@
     <string name="tur_notifikasi_isi">Pengingat sholat, puasa, dan dzikir, termasuk suara adzan, bisa diatur di sini.</string>
     <!-- 1.3.1: sambutan catatan pertama dan kirim masukan -->
     <string name="sambutan_catatan_pertama">Alhamdulillah, catatan pertamamu tersimpan. Sedikit demi sedikit, yang penting istiqamah.</string>
-    <string name="masukan_subjek">Masukan untuk Aha</string>
+    <string name="masukan_subjek">Masukan untuk Islamic Tracker</string>
     <string name="tur_mulai">Mulai</string>
     <string name="tur_kembali">Kembali</string>
-    <string name="tur_pembuka_judul">Assalamu\'alaikum, selamat datang di Aha</string>
+    <string name="tur_pembuka_judul">Assalamu\'alaikum, selamat datang di Islamic Tracker</string>
     <string name="tur_pembuka_isi">Kenalan sebentar, sekitar 30 detik. Kami tunjukkan bagian penting di Beranda supaya kamu langsung bisa mencatat ibadah.</string>
     <string name="tur_jadwal_judul">Jadwal sholat hari ini</string>
     <string name="tur_jadwal_isi">Hitung mundur ke sholat berikutnya ada di sini. Izinkan lokasi atau pilih kotamu agar jadwalnya tepat.</string>
     <string name="tur_tertinggal_judul">Terlewat? Tandai saja</string>
     <string name="tur_tertinggal_isi">Pilih alasannya. Tidak ada skor atau hukuman. Catatan yang jujur membantumu melihat pola kebiasaan.</string>
     <string name="tur_lonceng_judul">Pengingat per sholat</string>
-    <string name="tur_lonceng_isi">Nyalakan atau matikan pengingat untuk sholat ini. Sekitar 25 menit setelah adzan, Aha bertanya \"Sudah sholat?\" tanpa suara. Jawab langsung dari notifikasi.</string>
+    <string name="tur_lonceng_isi">Nyalakan atau matikan pengingat untuk sholat ini. Sekitar 25 menit setelah adzan, Islamic Tracker bertanya \"Sudah sholat?\" tanpa suara. Jawab langsung dari notifikasi.</string>
     <string name="tur_penutup_judul">Siap! Mulai dari sholat berikutnya</string>
     <string name="tur_penutup_isi">Pelan-pelan, yang penting konsisten. Panduan ini bisa dibuka lagi kapan saja di Profil › Bantuan.</string>
 </resources>

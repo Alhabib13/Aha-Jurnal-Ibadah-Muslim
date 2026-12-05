@@ -137,7 +137,7 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
         if (adaAutostart) LangkahPanduan(
             judul = "1. Nyalakan Autostart",
             ikon = Icons.Rounded.PlayCircle,
-            keterangan = "Cari Aha di daftar, lalu nyalakan.",
+            keterangan = "Cari Islamic Tracker di daftar, lalu nyalakan.",
             selesai = autostartBeres,
             status = PanduanPengingat.keteranganStatus(statusAutostart, autostartDibuka)
         ) {
@@ -163,7 +163,7 @@ fun ColumnScope.PanduanPengingatLayar(labelLanjut: String = "Lanjut", onLanjut: 
             status = PanduanPengingat.keteranganStatus(statusBaterai, bateraiDibuka)
         ) {
             if (PanduanPengingat.bukaPengaturanBaterai(context)) menungguTampil = Langkah.BATERAI
-            else Toast.makeText(context, "Buka Pengaturan HP › Aplikasi › Aha › Baterai.", Toast.LENGTH_LONG).show()
+            else Toast.makeText(context, "Buka Pengaturan HP › Aplikasi › Islamic Tracker › Baterai.", Toast.LENGTH_LONG).show()
         }
         Text(
             "Bisa diatur nanti dari Pengaturan › Agar pengingat tidak terlewat.",

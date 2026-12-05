@@ -268,7 +268,7 @@ class NotificationReceiver : BroadcastReceiver() {
         }
         val (title, text) = when (tahap) {
             TahapSholat.ADZAN -> (if (jam != null) "Waktunya ${p.namaTampil} · $jam" else "Waktunya ${p.namaTampil}") to
-                "Tidak perlu mencatat sekarang. Aha akan bertanya sekitar ${TahapSholat.MENIT_TANYA} menit lagi."
+                "Tidak perlu mencatat sekarang. Islamic Tracker akan bertanya sekitar ${TahapSholat.MENIT_TANYA} menit lagi."
             TahapSholat.TANYA, TahapSholat.ULANG -> "Sudah sholat ${p.namaTampil}?" to
                 "Pilih di bawah, atau abaikan saja."
             // Isya dibatasi 21.30 (sisa waktunya berjam-jam): "sisa" hanya ditulis bila tinggal sedikit.
@@ -399,7 +399,7 @@ class NotificationReceiver : BroadcastReceiver() {
         }
 
         val notificationTitle = if (habitId == "haidh_reminder") "Peringatan Cuti Ibadah" else context.getString(R.string.notification_reminder_title)
-        val notificationText = if (habitId == "haidh_reminder") "Apakah masa cuti ibadah Anda sudah selesai? Jangan lupa matikan mode cuti di aplikasi Aha." else context.getString(R.string.notification_trigger_text_format, finalHabitName)
+        val notificationText = if (habitId == "haidh_reminder") "Apakah masa cuti ibadah Anda sudah selesai? Jangan lupa matikan mode cuti di aplikasi Islamic Tracker." else context.getString(R.string.notification_trigger_text_format, finalHabitName)
 
         val notificationBuilder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_aha)

@@ -23,7 +23,7 @@ fun DialogPindahAkun(baris: List<String>, onLanjut: () -> Unit, onBatal: () -> U
         text = {
             Column {
                 Text(
-                    "Akun ini sudah punya data sendiri. Catatanmu selama memakai Aha tanpa akun tidak bisa " +
+                    "Akun ini sudah punya data sendiri. Catatanmu selama memakai Islamic Tracker tanpa akun tidak bisa " +
                         "digabung ke sana, dan akan hilang dari HP ini:",
                     fontSize = 14.sp
                 )

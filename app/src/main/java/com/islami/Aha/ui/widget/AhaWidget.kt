@@ -197,7 +197,7 @@ private fun Logo(ukuran: Int) {
     ) {
         Image(
             provider = ImageProvider(R.drawable.logo),
-            contentDescription = "Aha",
+            contentDescription = "Islamic Tracker",
             modifier = GlanceModifier.size((ukuran * 0.68f).toInt().dp)
         )
     }

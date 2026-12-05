@@ -112,7 +112,7 @@ fun ResearchConsentContent(
                     "• Titik lokasi (koordinat) dan alamatmu. Koordinat hanya dipakai di HP untuk jadwal sholat " +
                         "dan menentukan kabupaten/kota; tidak pernah dikirim.\n" +
                         "• Nama, email, foto, dan kontak tidak disertakan dalam data penelitian.\n" +
-                        "• Aktivitas di luar aplikasi Aha."
+                        "• Aktivitas di luar aplikasi Islamic Tracker."
                 )
                 Bagian(
                     "Untuk apa dan oleh siapa",
@@ -165,7 +165,7 @@ fun ResearchConsentContent(
                             "kabupaten/kota); jumlah centang yang dibatalkan; merek HP"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Poin(Icons.Rounded.Insights, "Untuk:", " penelitian skripsi Alhabib Husein Alaydrus (pengembang Aha) agar pengingat lebih pas dengan kebiasaanmu")
+                    Poin(Icons.Rounded.Insights, "Untuk:", " penelitian skripsi Alhabib Husein Alaydrus (pengembang Islamic Tracker) agar pengingat lebih pas dengan kebiasaanmu")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Poin(Icons.Rounded.Person, "Syarat:", " usia 18 tahun ke atas dan masuk dengan akun Google atau email")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

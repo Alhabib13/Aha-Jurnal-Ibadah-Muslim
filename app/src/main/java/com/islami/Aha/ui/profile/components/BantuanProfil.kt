@@ -41,9 +41,9 @@ fun BantuanProfil(onBukaTutorial: () -> Unit, onBeriUlasan: () -> Unit, onKirimM
                 .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surface)
         ) {
-            BarisBantuan(Icons.Rounded.MenuBook, "Cara memakai Aha", "Putar lagi panduan di Beranda", onBukaTutorial)
+            BarisBantuan(Icons.Rounded.MenuBook, "Cara memakai Islamic Tracker", "Putar lagi panduan di Beranda", onBukaTutorial)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            BarisBantuan(Icons.Rounded.StarOutline, "Beri ulasan di Play Store", "Masukanmu membantu Aha berkembang", onBeriUlasan)
+            BarisBantuan(Icons.Rounded.StarOutline, "Beri ulasan di Play Store", "Masukanmu membantu Islamic Tracker berkembang", onBeriUlasan)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             BarisBantuan(Icons.Rounded.MailOutline, "Kirim masukan", "Ada yang kurang nyaman? Ceritakan langsung", onKirimMasukan)
         }

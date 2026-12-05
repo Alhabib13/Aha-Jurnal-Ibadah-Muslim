@@ -184,7 +184,7 @@ fun AccountSecurityScreen(
                 Kelompok("Kata sandi") {
                     if (uiState.isGoogleUser) {
                         Text(
-                            "Kamu masuk dengan akun Google, jadi tidak ada kata sandi di Aha. Kata sandi diatur di akun Google-mu.",
+                            "Kamu masuk dengan akun Google, jadi tidak ada kata sandi di Islamic Tracker. Kata sandi diatur di akun Google-mu.",
                             fontSize = 14.sp,
                             lineHeight = 21.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

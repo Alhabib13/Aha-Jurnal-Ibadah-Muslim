@@ -166,7 +166,7 @@ object PanduanPengingat {
         status == Status.AKTIF -> "Sudah aktif"
         status == Status.BELUM && dibuka -> "Belum aktif · ketuk untuk membuka lagi"
         status == Status.BELUM -> "Belum aktif · ketuk untuk membuka"
-        dibuka -> "Sudah dibuka · pastikan Aha sudah dinyalakan"
+        dibuka -> "Sudah dibuka · pastikan Islamic Tracker sudah dinyalakan"
         else -> "Ketuk untuk membuka"
     }
 

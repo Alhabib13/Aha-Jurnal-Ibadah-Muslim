@@ -49,7 +49,7 @@ internal data class TeksAjakan(val judul: String, val isi: String, val tombol: S
 internal fun teksAjakan(jenis: AjakanPenelitian, perluAkun: Boolean = false): TeksAjakan = when (jenis) {
     AjakanPenelitian.IKUT -> TeksAjakan(
         "Bantu penelitian ibadah",
-        "Cukup pakai Aha seperti biasa. Catatanmu membantu skripsi tentang kebiasaan ibadah, " +
+        "Cukup pakai Islamic Tracker seperti biasa. Catatanmu membantu skripsi tentang kebiasaan ibadah, " +
             "supaya pengingat nanti lebih pas dengan keseharian kita.",
         "Ikut penelitian"
     )
