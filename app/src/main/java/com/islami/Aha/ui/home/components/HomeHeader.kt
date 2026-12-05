@@ -115,7 +115,7 @@ fun HomeHeader(
                         .clickable(enabled = !isLocationLoading, role = Role.Button, onClick = onRefreshLocation)
                         .heightIn(min = 36.dp)
                         .padding(horizontal = 12.dp)
-                        .semantics { contentDescription = "Lokasi: $location. Ketuk untuk memperbarui" }
+                        .semantics { contentDescription = "Lokasi: ${location.trimEnd('.')}. Ketuk untuk memperbarui" }
                 ) {
                     Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))

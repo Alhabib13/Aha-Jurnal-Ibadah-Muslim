@@ -411,7 +411,7 @@
     <string name="tur_pembuka_judul">Assalamu\'alaikum, selamat datang di Islamic Tracker</string>
     <string name="tur_pembuka_isi">Kenalan sebentar, sekitar 30 detik. Kami tunjukkan bagian penting di Beranda supaya kamu langsung bisa mencatat ibadah.</string>
     <string name="tur_jadwal_judul">Jadwal sholat hari ini</string>
-    <string name="tur_jadwal_isi">Hitung mundur ke sholat berikutnya ada di sini. Izinkan lokasi atau pilih kotamu agar jadwalnya tepat.</string>
+    <string name="tur_jadwal_isi">Hitung mundur ke sholat berikutnya ada di sini. Jadwalnya mengikuti lokasimu atau kota yang kamu pilih.</string>
     <string name="tur_tertinggal_judul">Terlewat? Tandai saja</string>
     <string name="tur_tertinggal_isi">Pilih alasannya. Tidak ada skor atau hukuman. Catatan yang jujur membantumu melihat pola kebiasaan.</string>
     <string name="tur_lonceng_judul">Pengingat per sholat</string>

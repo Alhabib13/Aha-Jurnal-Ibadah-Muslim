@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 fun NotificationScreen(viewModel: NotificationViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isHaidhMode by com.islami.Aha.util.UserPreferencesManager.isHaidhMode.collectAsStateWithLifecycle()
+    val gender by com.islami.Aha.util.UserPreferencesManager.gender.collectAsStateWithLifecycle()
     val notificationPermission = rememberNotificationPermissionState()
     var toastMessage by remember { mutableStateOf<String?>(null) }
     val permissionMessage = stringResource(R.string.notification_permission_required_message)
@@ -91,6 +92,7 @@ fun NotificationScreen(viewModel: NotificationViewModel = hiltViewModel()) {
         NotificationScreenContent(
             uiState = uiState,
             isHaidhMode = isHaidhMode,
+            lakiLaki = gender == com.islami.Aha.util.GenderProfile.MALE,
             notificationPermissionGranted = notificationPermission.isGranted,
             onRequestNotificationPermission = requireNotificationPermissionBeforeEnable,
             onToggleGlobalNotification = {
@@ -151,6 +153,8 @@ fun NotificationScreen(viewModel: NotificationViewModel = hiltViewModel()) {
 fun NotificationScreenContent(
     uiState: NotificationUiState,
     isHaidhMode: Boolean = false,
+    /** 1.3.1: laki-laki = saklar Dzuhur juga mengatur pengingat Jumat, jadi namanya "Dzuhur / Jumat". */
+    lakiLaki: Boolean = false,
     notificationPermissionGranted: Boolean = true,
     onRequestNotificationPermission: () -> Unit = {},
     onToggleGlobalNotification: () -> Unit,
@@ -300,6 +304,7 @@ fun NotificationScreenContent(
                                         habit = habit,
                                         globalEnabled = uiState.globalNotificationEnabled && !isHaidhMode,
                                         onToggle = { onToggleReminder(habit) },
+                                        namaTampil = if (lakiLaki && habit.name == com.islami.Aha.data.research.SholatJumat.NAMA_DZUHUR) "Dzuhur / Jumat" else null,
                                         suara = slug?.let { "Atur suara" },
                                         onSuaraClick = slug?.let { s -> { bukaKanal(com.islami.Aha.util.KanalNotifikasi.sholatWajib(s)) } }
                                     )

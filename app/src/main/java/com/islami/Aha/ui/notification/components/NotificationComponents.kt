@@ -261,7 +261,8 @@ fun HabitReminderCard(
     globalEnabled: Boolean,
     onToggle: () -> Unit,
     suara: String? = null,
-    onSuaraClick: (() -> Unit)? = null
+    onSuaraClick: (() -> Unit)? = null,
+    namaTampil: String? = null
 ) {
     val menyala = globalEnabled && habit.isReminderEnabled
     val reminderSwitchDescription = if (habit.isReminderEnabled) {
@@ -276,7 +277,7 @@ fun HabitReminderCard(
         warnaJam = EmasAksen,
         tengah = {
             Text(
-                habit.name.removePrefix("Sholat ").ifBlank { habit.name },
+                namaTampil ?: habit.name.removePrefix("Sholat ").ifBlank { habit.name },
                 fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 color = if (menyala) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
