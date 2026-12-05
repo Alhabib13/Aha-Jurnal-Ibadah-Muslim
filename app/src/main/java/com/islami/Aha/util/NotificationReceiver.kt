@@ -46,6 +46,8 @@ class NotificationReceiver : BroadcastReceiver() {
         const val EXTRA_TANGGAL = "tanggal"
         /** 1.3.0: tahap notifikasi sholat wajib ([TahapSholat.kode]); kosong = adzan harian. */
         const val EXTRA_TAHAP = "tahap"
+        /** 1.3.1: pengingat ini dipicu cadangan server (FCM), bukan alarm lokal. */
+        const val EXTRA_DARI_SERVER = "dari_server"
         private const val DEFAULT_PREFIX = "default_"
     }
 
@@ -105,6 +107,16 @@ class NotificationReceiver : BroadcastReceiver() {
         val capability = NotificationScheduler.getNotificationCapability(context)
         if (capability != NotificationScheduler.NotificationCapability.AVAILABLE) {
             Log.w(TAG, "Notification unavailable ($capability), skipping notification")
+            reschedule()
+            return
+        }
+
+        // 1.3.1: pengingat harian tampil sekali per hari walau alarm lokal dan cadangan server (FCM)
+        // sama-sama datang. Yang kedua hanya memasang alarm besok.
+        if (!isSnooze && tahap == TahapSholat.ADZAN && habitId != "haidh_reminder" &&
+            !com.islami.Aha.data.notifikasi.PengingatTampil.klaim(context, habitId, tanggal)
+        ) {
+            debugLog("Already shown today: $habitId ($tanggal), server=${intent.getBooleanExtra(EXTRA_DARI_SERVER, false)}")
             reschedule()
             return
         }
