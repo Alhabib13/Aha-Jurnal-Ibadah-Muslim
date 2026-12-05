@@ -15,6 +15,7 @@ fcm.Messaging.prototype.send = async function (m) {
   }
   terkirim.push(m); return "ok";
 };
+admin.initializeApp();
 const fungsi = require("../index.js");
 const db = admin.firestore();
 const { Timestamp } = admin.firestore;

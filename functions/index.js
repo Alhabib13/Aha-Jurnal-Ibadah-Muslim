@@ -9,12 +9,18 @@
  */
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
-const admin = require("firebase-admin");
 const P = require("./pengingat");
 
-admin.initializeApp();
-const db = admin.firestore();
-const { Timestamp } = admin.firestore;
+// Dimuat saat fungsi berjalan, bukan saat file dibaca: memuat Firestore di awal membuat analisis
+// deploy melewati batas 10 detik ("User code failed to load").
+let admin = null;
+function firebase() {
+  if (!admin) {
+    admin = require("firebase-admin");
+    if (!admin.apps.length) admin.initializeApp();
+  }
+  return { admin, db: admin.firestore(), Timestamp: admin.firestore.Timestamp };
+}
 
 exports.cadanganPengingat = onSchedule(
   {
@@ -27,6 +33,7 @@ exports.cadanganPengingat = onSchedule(
     maxInstances: 1,
   },
   async () => {
+    const { admin, db, Timestamp } = firebase();
     const sekarang = Date.now();
     const { dariMs, sampaiMs } = P.jendela(sekarang);
     const snap = await db
