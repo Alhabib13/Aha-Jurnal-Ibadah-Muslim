@@ -1,15 +1,70 @@
 # Daftar langkah rilis Aha
 
-Urutan aman dari branch pembaruan sampai produksi. Setiap langkah dijalankan pemilik proyek sendiri.
-Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut ke langkah berikutnya.
+Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalankan pemilik proyek sendiri
+(push, deploy, unggah ke Play). Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut.
 
-**Branch sumber rilis: `rilis/1.3.1`** (nama lama; isinya tetap **versionCode 5, versionName 1.3.0**). Branch ini
-melanjutkan `rilis/1.3.0` (sudah di-merge ke `main` di 8535a2d) dengan perbaikan sebelum unggahan pertama:
-notifikasi sholat wajib bertahap, ajakan tautkan akun, kartu Tertinggal bisa dicentang, banner lokasi/kota digabung.
-**1.3.0 belum pernah diunggah ke Play Console**, jadi versionCode 5 masih bebas dipakai (cek sekali lagi di
-Play Console › App bundle explorer sebelum unggah).
+## Rilis 1.3.1 (versionCode 6) — status 6 Des 2026
 
-## Isi 1.3.0 yang berubah sejak catatan 28 Nov
+**Branch sumber: `rilis/1.3.1`** (berbasis tag `v1.3.0`; `main` sengaja tidak diubah, lihat keputusan rilis 1.3.0).
+1.3.0 (versionCode 5) sudah live di Play sejak 3 Des. **Target: Production 100% paling lambat Kamis 10 Des.**
+**Pembekuan: mulai Senin 14 Des selama 4 minggu (s.d. Minggu 10 Jan) tidak ada rilis**, kecuali bug parah
+(crash, data hilang/dobel, pengingat tidak muncul sama sekali). Perbaikan bug parah tetap lewat langkah 1, 5, 7.
+
+### Isi 1.3.1
+
+- Tur Beranda (coach mark) menggantikan tutorial; bisa diputar lagi dari Profil › Bantuan.
+- Ajakan ulasan In-App Review sekali setelah 5 hari aktif, netral (tidak menyaring bintang); baris Beri ulasan
+  dan Kirim masukan (email) di Profil › Bantuan.
+- Beranda paling banyak satu banner; sheet ajakan penelitian baru muncul setelah 5 hari aktif (kartu tetap).
+- Hari berturut memaafkan satu hari bolong per 7 hari (Profil/Statistik/Jejak).
+- UI tidak terpotong di layar sempit/huruf besar (Redmi Note 13 Pro 5G, font 1,3).
+- Nama: **Islamic Tracker** untuk nama sistem (launcher, panduan baterai/AutoStart, nama widget di pemilih
+  widget, email masukan); **Aha** untuk teks di dalam aplikasi; Splash tetap seperti semula.
+- **Cadangan pengingat dari server**: Cloud Function `cadanganPengingat` (asia-southeast2, tiap 5 menit) mengirim
+  FCM data message untuk entri `jadwal_pengingat` yang baru lewat; aplikasi menampilkannya hanya bila alarm
+  lokal belum tampil hari itu (kunci `PengingatTampil`). Versi lama mengabaikan pesan ini.
+  Token yang ditolak FCM dihapus otomatis (commit 8cfc46e).
+
+### Sudah dikerjakan (6 Des)
+
+- [x] Tes unit aplikasi lulus (369), lint tanpa error, tes fungsi `functions/` (6) + uji integrasi emulator
+      Firestore lulus.
+- [x] Uji ujung ke ujung cadangan server di emulator (6 Des, akun tamu uji, bukan peserta):
+      1) alarm lokal belum berbunyi → pesan server menampilkan "Waktunya Dzuhur" sekali;
+      2) pesan yang sama dikirim lagi → diam;
+      3) alarm lokal Tahajud 10.55 tampil → fungsi mengirim cadangan 10.59 (`terkirim: 1`), pesan sampai ke
+         HP → diam, tetap satu notifikasi.
+- [x] Fungsi `cadanganPengingat` live sejak 5 Des 20.13 WIB; indeks `jadwal_pengingat.waktu_kirim` terdeploy;
+      akun layanan compute diberi 4 peran (Cloud Build Service Account, Cloud Datastore User, Firebase Cloud
+      Messaging API Admin, Logs Writer).
+- [x] AAB rilis dibangun: `app/build/outputs/bundle/release/app-release.aab` (lihat langkah 5).
+
+### Yang tersisa (PM)
+
+- [ ] **(PM)** Deploy fungsi versi hapus-token-mati:
+      `firebase deploy --only functions --project aha-jurnal-ibadah-muslim`. Cek log: field `tokenDihapus` muncul.
+- [ ] **(PM)** `git push origin rilis/1.3.1` (lewat `! git push`).
+- [ ] **(PM)** Play Console › Production › Buat rilis › unggah `app-release.aab` (versionCode 6), catatan rilis
+      bahasa Indonesia, peluncuran bertahap lalu 100% paling lambat Kamis 10 Des.
+- [ ] **(PM)** Data safety tidak berubah dari 1.3.0 (tidak ada data baru yang dikumpulkan; token FCM sudah ada
+      sejak 1.3.0). Deklarasi izin lokasi tetap tenggat 28 Jan 2027.
+- [ ] Setelah live: cek Crashlytics versi 1.3.1 dan log fungsi (`terkirim`, `gagal`) setiap hari s.d. 13 Des.
+- [ ] Opsional sebelum unggah: pasang AAB lewat `bundletool` di HP uji (Mi 10T Pro) dan buka sekali.
+
+### Catatan dari uji 6 Des
+
+- Akun tamu uji `67ZBOFXW…` (dibuat 6 Des 08.05) hilang dari Firebase Auth sebelum 10.41 tanpa jejak di log;
+  aplikasi lalu keluar sendiri dan (sesuai aturan satu orang satu UID) tidak membuat akun tamu baru. Data
+  Firestore-nya (meta/notifikasi, jadwal_pengingat) masih ada. Akun uji kedua: `r68ELdEQ…`. Keduanya bukan
+  peserta; masukkan ke `AKUN_DIKECUALIKAN` bila suatu saat ikut penelitian.
+- Pesan cadangan bisa diturunkan prioritasnya oleh Android karena sering tidak menghasilkan notifikasi (alarm
+  lokal biasanya sudah tampil). Akibatnya hanya cadangan yang telat lalu dibuang (batas 30 menit), tidak berbahaya.
+
+---
+
+Langkah umum di bawah ini berlaku untuk setiap rilis (ditulis saat 1.3.0; ganti nomor versi seperlunya).
+
+## Arsip 1.3.0: isi yang berubah sejak catatan 28 Nov
 
 - Notifikasi sholat wajib: adzan tanpa tombol "Sudah" → 25 menit kemudian "Sudah sholat X?" tanpa suara
   [Sendiri][Berjamaah][Belum] → hanya bila "Belum": pengingat terakhir 30 menit sebelum habis
@@ -30,7 +85,7 @@ Play Console › App bundle explorer sebelum unggah).
 - Target: AAB final paling lambat Kamis 3 Des malam, dibangun dari `main`, tag lokal `v1.3.0`. Push dan unggah
   hanya setelah persetujuan PM.
 
-## Keputusan rilis 1.3.0: yang dilewati
+## Arsip 1.3.0: yang dilewati
 
 Yang **dilewati** (risikonya diterima pemilik proyek):
 
