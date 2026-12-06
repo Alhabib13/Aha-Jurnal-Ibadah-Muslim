@@ -175,7 +175,7 @@ fun LengkapiProfilBanner(onLengkapi: () -> Unit, onNanti: () -> Unit, konfirmasi
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 if (konfirmasiGender) "Pastikan profil ibadahmu benar sebelum dikunci, lalu beberapa pertanyaan singkat: umur dan kesibukan."
-                else "Beberapa pertanyaan singkat: umur, kesibukan, dan kab/kota tempat tinggal. Membantu penelitian memahami siapa saja pengguna Islamic Tracker.",
+                else "Beberapa pertanyaan singkat: umur, kesibukan, dan kab/kota tempat tinggal. Membantu penelitian memahami siapa saja pengguna Aha.",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

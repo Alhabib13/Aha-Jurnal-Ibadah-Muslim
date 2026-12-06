@@ -85,7 +85,7 @@ fun ColumnScope.PembukaPenelitian(perluAkun: Boolean, onMulai: () -> Unit, onNan
             Langkah(1, "Isi profil singkat", "Umur, kesibukan, dan kabupaten/kota.")
             Langkah(2, "Baca dan setujui", "Kamu melihat apa saja yang dicatat sebelum memutuskan.")
             Langkah(
-                3, "Pakai Islamic Tracker seperti biasa",
+                3, "Pakai Aha seperti biasa",
                 "Sekitar 4 minggu. Centang ibadahmu setiap hari, termasuk yang tertinggal: " +
                     "catatan yang jujur lebih berharga daripada yang sempurna."
             )
@@ -125,7 +125,7 @@ fun ColumnScope.PembukaPenelitian(perluAkun: Boolean, onMulai: () -> Unit, onNan
             }
         }
         Text(
-            "Peneliti: Alhabib Husein Alaydrus, pengembang Islamic Tracker.",
+            "Peneliti: Alhabib Husein Alaydrus, pengembang Aha.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

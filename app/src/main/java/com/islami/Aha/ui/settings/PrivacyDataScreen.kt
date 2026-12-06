@@ -433,7 +433,7 @@ fun PrivacyDataScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("ID pengguna Islamic Tracker", id))
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("ID pengguna Aha", id))
                                     Toast.makeText(context, "ID pengguna disalin", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(horizontal = 18.dp, vertical = 14.dp)

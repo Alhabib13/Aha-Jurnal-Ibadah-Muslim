@@ -89,7 +89,7 @@ fun HomeHeader(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Assalamu'alaikum,", fontSize = 13.sp, color = TeksLembut)
                     Text(
-                        if (isLoggedIn && userName.isNotBlank()) userName else "Sahabat",
+                        if (isLoggedIn && userName.isNotBlank()) userName else "Sahabat Aha",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,

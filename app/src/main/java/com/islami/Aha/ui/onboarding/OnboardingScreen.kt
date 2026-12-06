@@ -171,7 +171,7 @@ fun OnboardingScreen(
                     icon = Icons.Rounded.LocationOn,
                     warnaIcon = MaterialTheme.colorScheme.primary,
                     judul = "Jadwal sholat yang tepat\nuntuk kotamu",
-                    isi = "Islamic Tracker memakai lokasi HP untuk menghitung waktu sholat. Titik lokasimu tidak dikirim ke server. " +
+                    isi = "Aha memakai lokasi HP untuk menghitung waktu sholat. Titik lokasimu tidak dikirim ke server. " +
                         "Bila kamu ikut penelitian, yang dicatat hanya nama kabupaten/kota, provinsi, dan negaramu.",
                     petunjuk = "Setelah ini Android akan menanyakan izin. Pilih “Saat aplikasi digunakan”.",
                     tombol = "Izinkan lokasi",
@@ -183,7 +183,7 @@ fun OnboardingScreen(
                 )
             }
             HAL_NOTIFIKASI -> if (tahapPanduan) Kerangka(halaman) {
-                PanduanPengingatLayar(labelLanjut = "Lanjut ke Islamic Tracker") {
+                PanduanPengingatLayar(labelLanjut = "Lanjut ke Aha") {
                     com.islami.Aha.util.PanduanPengingat.tandaiDitampilkan(prefsPerangkat)
                     onFinish()
                 }
@@ -193,7 +193,7 @@ fun OnboardingScreen(
                     warnaIcon = Emas,
                     judul = "Pengingat tepat\npada waktunya",
                     isi = "Tanpa izin “Alarm & pengingat”, Android bisa menunda pengingat sholat beberapa menit atau lebih. Izinkan supaya pengingat berbunyi tepat waktu.",
-                    petunjuk = "Setelah ini pengaturan HP terbuka. Aktifkan “Izinkan setel alarm dan pengingat”, lalu kembali ke Islamic Tracker.",
+                    petunjuk = "Setelah ini pengaturan HP terbuka. Aktifkan “Izinkan setel alarm dan pengingat”, lalu kembali ke Aha.",
                     tombol = "Izinkan alarm tepat waktu",
                     tombolNanti = "Nanti saja",
                     onIzinkan = {
@@ -207,7 +207,7 @@ fun OnboardingScreen(
                     icon = Icons.Rounded.NotificationsActive,
                     warnaIcon = Emas,
                     judul = "Pengingat yang\ntidak mengganggu",
-                    isi = "Islamic Tracker mengingatkan waktu sholat dan ibadah sunnah yang kamu pilih. Kamu bisa mematikan pengingat mana pun kapan saja.",
+                    isi = "Aha mengingatkan waktu sholat dan ibadah sunnah yang kamu pilih. Kamu bisa mematikan pengingat mana pun kapan saja.",
                     petunjuk = null,
                     tombol = "Aktifkan pengingat",
                     tombolNanti = "Nanti saja",
@@ -304,14 +304,14 @@ private fun SelamatDatang(onMulai: () -> Unit, onMasuk: () -> Unit) {
             ) {
                 Image(
                     painter = painterResource(R.drawable.logo),
-                    contentDescription = "Logo Islamic Tracker",
+                    contentDescription = "Logo Aha",
                     modifier = Modifier.size(84.dp),
                     colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
                 )
             }
             Spacer(Modifier.height(28.dp))
             Text(
-                "ISLAMIC TRACKER · JURNAL IBADAH MUSLIM",
+                "AHA · JURNAL IBADAH MUSLIM",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp,
