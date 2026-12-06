@@ -6,6 +6,11 @@
  * waktu_kirim di firestore.indexes.json), kunci sekali kirim di pengingat_terkirim/{uid}_{docId},
  * lalu kirim data message ke token pemiliknya. Klien tidak bisa membaca/menulis pengingat_terkirim
  * (aturan tolak-semua di firestore.rules).
+ *
+ * Token yang ditolak FCM sebagai tidak berlaku (aplikasi dihapus / diinstal ulang) langsung dihapus:
+ * seluruh dokumen meta/notifikasi, dalam transaksi dan hanya bila tokennya masih sama. Dokumen
+ * dihapus utuh (bukan satu field) karena aturan klien mewajibkan fcm_token + fcm_token_diperbarui
+ * selalu berpasangan; unggahan token baru dari HP tetap bisa membuat dokumennya lagi.
  */
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
@@ -20,6 +25,22 @@ function firebase() {
     if (!admin.apps.length) admin.initializeApp();
   }
   return { admin, db: admin.firestore(), Timestamp: admin.firestore.Timestamp };
+}
+
+/** true = meta/notifikasi dihapus; false = token sudah diganti HP atau gagal (dicoba lagi run berikutnya). */
+async function hapusTokenMati(db, uid, tokenMatiIni) {
+  const ref = db.doc(`users/${uid}/meta/notifikasi`);
+  try {
+    return await db.runTransaction(async (tx) => {
+      const meta = await tx.get(ref);
+      if (!meta.exists || !P.bolehHapusToken(meta.data(), tokenMatiIni)) return false;
+      tx.delete(ref);
+      return true;
+    });
+  } catch (e) {
+    logger.warn("hapusTokenMati gagal", { kode: e.code || "unknown" });
+    return false;
+  }
 }
 
 exports.cadanganPengingat = onSchedule(
@@ -43,7 +64,7 @@ exports.cadanganPengingat = onSchedule(
       .get();
 
     const tokenPerUid = new Map();
-    const hasil = { entri: snap.size, terkirim: 0, sudah: 0, tanpaToken: 0, tokenMati: 0, gagal: 0 };
+    const hasil = { entri: snap.size, terkirim: 0, sudah: 0, tanpaToken: 0, tokenMati: 0, tokenDihapus: 0, gagal: 0 };
 
     for (const doc of snap.docs) {
       const lokasi = P.uraiPath(doc.ref.path);
@@ -76,7 +97,11 @@ exports.cadanganPengingat = onSchedule(
         await kunci.update({ status: "terkirim" });
       } catch (e) {
         const kode = e.code || (e.errorInfo && e.errorInfo.code) || "unknown";
-        if (P.tokenMati(kode)) { hasil.tokenMati++; tokenPerUid.set(lokasi.uid, null); } else hasil.gagal++;
+        if (P.tokenMati(kode)) {
+          hasil.tokenMati++;
+          tokenPerUid.set(lokasi.uid, null);
+          if (await hapusTokenMati(db, lokasi.uid, token)) hasil.tokenDihapus++;
+        } else hasil.gagal++;
         await kunci.update({ status: String(kode) }).catch(() => {});
       }
     }

@@ -58,7 +58,15 @@ function tokenMati(kode) {
   return kode === "messaging/registration-token-not-registered" || kode === "messaging/invalid-registration-token";
 }
 
+/**
+ * Token mati boleh dihapus dari users/{uid}/meta/notifikasi hanya bila dokumen itu MASIH berisi token
+ * yang sama: bila HP sudah mengunggah token baru di antara kirim dan hapus, token baru jangan ikut hilang.
+ */
+function bolehHapusToken(metaSekarang, tokenMatiIni) {
+  return tokenDari(metaSekarang) === tokenMatiIni;
+}
+
 module.exports = {
   MENIT, TUNDA_MS, JENDELA_MS, TTL_PESAN_MS, SIMPAN_KUNCI_MS, JENIS_PENGINGAT_JADWAL,
-  jendela, uraiPath, idKunci, tokenDari, bangunPesan, tokenMati,
+  jendela, uraiPath, idKunci, tokenDari, bangunPesan, tokenMati, bolehHapusToken,
 };

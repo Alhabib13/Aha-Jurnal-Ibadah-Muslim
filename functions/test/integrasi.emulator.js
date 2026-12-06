@@ -43,6 +43,8 @@ const MENIT = 60000;
   assert.equal((await db.doc("pengingat_terkirim/u1_default_2_a").get()).data().status, "terkirim");
   assert.equal((await db.doc("pengingat_terkirim/u2_default_2_a").get()).data().status, "messaging/registration-token-not-registered");
   assert.equal((await db.doc("pengingat_terkirim/u3_default_2_a").get()).exists, false, "tanpa token tidak dikunci");
+  assert.equal((await db.doc("users/u2/meta/notifikasi").get()).exists, false, "token mati dihapus");
+  assert.equal((await db.doc("users/u1/meta/notifikasi").get()).exists, true, "token hidup tetap");
   assert.equal((await db.doc("pengingat_terkirim/lama").get()).exists, false, "kunci lama dihapus");
 
   await fungsi.cadanganPengingat.run({}); // run tumpang tindih

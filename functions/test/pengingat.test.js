@@ -43,3 +43,11 @@ test("idKunci dan tokenMati", () => {
   assert.ok(P.tokenMati("messaging/registration-token-not-registered"));
   assert.ok(!P.tokenMati("messaging/internal-error"));
 });
+
+test("bolehHapusToken hanya bila token di server masih token yang mati", () => {
+  const mati = "m".repeat(40);
+  assert.ok(P.bolehHapusToken({ fcm_token: mati }, mati));
+  assert.ok(!P.bolehHapusToken({ fcm_token: "b".repeat(40) }, mati)); // HP sudah unggah token baru
+  assert.ok(!P.bolehHapusToken({}, mati));
+  assert.ok(!P.bolehHapusToken(null, mati));
+});

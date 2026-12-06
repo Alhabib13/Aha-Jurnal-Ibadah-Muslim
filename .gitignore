@@ -56,3 +56,8 @@ ekspor/
 # AAB/APK rilis hasil build lokal (tidak di-commit)
 app/release/*.aab
 __pycache__/
+
+# Cache Kotlin lokal (dibuat ulang otomatis)
+.kotlin/
+# Catatan kerja PM & daftar follow-up peserta (ada UID) — JANGAN COMMIT
+catatan/
