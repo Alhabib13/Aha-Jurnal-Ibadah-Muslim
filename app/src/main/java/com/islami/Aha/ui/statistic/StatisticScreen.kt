@@ -117,7 +117,9 @@ fun StatisticScreen(
                 habits = pastDayHabits,
                 cuti = uiState.tanggalDipilihCuti,
                 onToggle = viewModel::togglePastDayHabitCompletion,
-                onDismiss = viewModel::dismissPastDayPopup
+                onDismiss = viewModel::dismissPastDayPopup,
+                onTandaiTertinggal = viewModel::tandaiTertinggalPastDay,
+                onBatalTertinggal = viewModel::batalkanTertinggalPastDay
             )
         }
     }

@@ -57,7 +57,9 @@ fun PastDayHabitsList(
     habits: List<PastDayHabitItem>,
     onToggle: (PastDayHabitItem) -> Unit,
     onDismiss: () -> Unit,
-    cuti: Boolean = false
+    cuti: Boolean = false,
+    onTandaiTertinggal: (PastDayHabitItem) -> Unit = {},
+    onBatalTertinggal: (PastDayHabitItem) -> Unit = {}
 ) {
     val tanggal = runCatching { LocalDate.parse(dateKey) }.getOrNull()
     val judulTanggal = tanggal?.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.forLanguageTag("id-ID"))) ?: dateKey
@@ -100,12 +102,12 @@ fun PastDayHabitsList(
             }
             if (fardhu.isNotEmpty()) {
                 JudulBagian("Sholat fardhu", "${fardhu.count { it.isCompleted }} dari ${fardhu.size}", Hijau)
-                fardhu.forEach { BarisCatat(it, Hijau, onToggle) }
+                fardhu.forEach { BarisCatat(it, Hijau, onToggle, onTandaiTertinggal, onBatalTertinggal) }
             }
             if (lain.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 JudulBagian("Sunnah & puasa", null, Ungu)
-                lain.forEach { BarisCatat(it, Ungu, onToggle) }
+                lain.forEach { BarisCatat(it, Ungu, onToggle, onTandaiTertinggal, onBatalTertinggal) }
             }
         }
 
@@ -137,7 +139,13 @@ private fun JudulBagian(judul: String, ringkas: String?, warna: Color) {
 }
 
 @Composable
-private fun BarisCatat(item: PastDayHabitItem, warna: Color, onToggle: (PastDayHabitItem) -> Unit) {
+private fun BarisCatat(
+    item: PastDayHabitItem,
+    warna: Color,
+    onToggle: (PastDayHabitItem) -> Unit,
+    onTandaiTertinggal: (PastDayHabitItem) -> Unit,
+    onBatalTertinggal: (PastDayHabitItem) -> Unit
+) {
     val bentuk = RoundedCornerShape(16.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -168,7 +176,14 @@ private fun BarisCatat(item: PastDayHabitItem, warna: Color, onToggle: (PastDayH
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
-        Text(
+        // 1.3.1: tombol Tertinggal yang sama dengan kartu Beranda (netral = tandai, pil merah = batalkan).
+        if (!item.isCompleted && !item.udzur && (item.bisaTertinggal || item.tertinggal)) {
+            com.islami.Aha.ui.home.components.TombolTertinggal(
+                aktif = item.tertinggal,
+                onTandai = { onTandaiTertinggal(item) },
+                onBatal = { onBatalTertinggal(item) }
+            )
+        } else Text(
             when {
                 item.isCompleted -> "Dicatat"
                 item.udzur -> "Udzur"

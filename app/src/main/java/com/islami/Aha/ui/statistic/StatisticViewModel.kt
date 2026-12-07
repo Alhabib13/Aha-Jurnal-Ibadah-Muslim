@@ -42,7 +42,11 @@ data class PastDayHabitItem(
     val category: String,
     val isSunnah: Boolean,
     /** Paket 2: waktu sholat ini udzur (Mode Cuti per jam): ditampilkan terkunci. */
-    val udzur: Boolean = false
+    val udzur: Boolean = false,
+    /** 1.3.1: tanggal ini ditandai "Tertinggal" (status "tidak", belum dicentang). */
+    val tertinggal: Boolean = false,
+    /** 1.3.1: baris ini punya tombol Tertinggal (sama dengan kartu Beranda). */
+    val bisaTertinggal: Boolean = false
 )
 
 data class StatisticUiState(
@@ -318,26 +322,38 @@ class StatisticViewModel @Inject constructor(
                     displayTitle = "Sholat Jumat"
                 }
                 
+                val selesai = completedKeys.contains(key)
+                val ref = com.islami.Aha.data.research.ResearchLogRepository.slotForDefaultHabit(displayTitle, habit.category)
+                val status = if (habit.category == "Sholat Fardhu") researchLogRepository.statusSlot(ref, dateKey) else null
+                val udzur = status == com.islami.Aha.data.research.ResearchSchema.Status.UDZUR
                 items.add(PastDayHabitItem(
                     habitKey = key,
                     name = displayTitle,
-                    isCompleted = completedKeys.contains(key),
+                    isCompleted = selesai,
                     category = habit.category,
                     isSunnah = false,
-                    udzur = habit.category == "Sholat Fardhu" && researchLogRepository.statusSlot(
-                        com.islami.Aha.data.research.ResearchLogRepository.slotForDefaultHabit(displayTitle, habit.category), dateKey
-                    ) == com.islami.Aha.data.research.ResearchSchema.Status.UDZUR
+                    udzur = udzur,
+                    // Hanya sholat wajib, sama dengan Beranda (puasa Ramadhan punya tombol sendiri di sana).
+                    tertinggal = !selesai && status == com.islami.Aha.data.research.ResearchSchema.Status.TIDAK,
+                    bisaTertinggal = habit.category == "Sholat Fardhu" && !selesai && !udzur
                 ))
             }
             sunnahHabitsList.forEach { sunnah ->
                 if (isHaidh && (sunnah.category == com.islami.Aha.ui.addhabit.SunnahCategoryType.SHOLAT || sunnah.category == com.islami.Aha.ui.addhabit.SunnahCategoryType.PUASA)) return@forEach
                 val key = "sunnah_${sunnah.id}"
+                val selesai = completedKeys.contains(key)
+                val ref = com.islami.Aha.data.research.ResearchLogRepository
+                    .slotForSunnahHabit(sunnah.id, sunnah.name, sunnah.category.name)
+                val boleh = ref?.slot?.jenisIbadah in com.islami.Aha.data.research.ResearchSchema.JENIS_BOLEH_TERTINGGAL
                 items.add(PastDayHabitItem(
                     habitKey = key,
                     name = sunnah.name,
-                    isCompleted = completedKeys.contains(key),
+                    isCompleted = selesai,
                     category = sunnah.category.name,
-                    isSunnah = true
+                    isSunnah = true,
+                    tertinggal = !selesai && boleh &&
+                        researchLogRepository.statusSlot(ref, dateKey) == com.islami.Aha.data.research.ResearchSchema.Status.TIDAK,
+                    bisaTertinggal = boleh && !selesai
                 ))
             }
             // Urutan habit dipertahankan (Subuh..Isya, lalu sunnah); fardhu didahulukan.
@@ -379,6 +395,46 @@ class StatisticViewModel @Inject constructor(
     fun tutupPertanyaanSholat() {
         _pertanyaanTerlambat.value = null
         _pertanyaanAlasan.value = null
+    }
+
+    /**
+     * 1.3.1: tombol "Tandai tertinggal" di lembar Catat susulan, jalur yang sama dengan kartu Beranda
+     * (status "tidak", sumber buka_aplikasi) tetapi untuk tanggal yang dipilih. Sholat wajib lanjut
+     * ke pertanyaan alasan seperti di Beranda.
+     */
+    fun tandaiTertinggalPastDay(item: PastDayHabitItem) {
+        val dateKey = _selectedPastDate.value ?: return
+        if (item.isCompleted || item.udzur || !item.bisaTertinggal) return
+        viewModelScope.launch {
+            val ok = if (item.isSunnah) {
+                sunnahHabitSharedViewModel.markTertinggal(item.habitKey.removePrefix("sunnah_"), dateKey)
+            } else {
+                val habitId = item.habitKey.removePrefix("default_").toIntOrNull() ?: return@launch
+                defaultHabitCompletion.markTertinggal(
+                    habitId, dateKey, com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
+                )
+            }
+            if (!ok) return@launch
+            if (!item.isSunnah) _pertanyaanAlasan.value = item
+            loadPastDayHabits(dateKey)
+            _muatUlang.update { it + 1 }
+        }
+    }
+
+    fun batalkanTertinggalPastDay(item: PastDayHabitItem) {
+        val dateKey = _selectedPastDate.value ?: return
+        if (!item.tertinggal) return
+        viewModelScope.launch {
+            val ok = if (item.isSunnah) {
+                sunnahHabitSharedViewModel.batalkanTertinggal(item.habitKey.removePrefix("sunnah_"), dateKey)
+            } else {
+                val habitId = item.habitKey.removePrefix("default_").toIntOrNull() ?: return@launch
+                defaultHabitCompletion.batalkanTertinggal(habitId, dateKey)
+            }
+            if (!ok) return@launch
+            loadPastDayHabits(dateKey)
+            _muatUlang.update { it + 1 }
+        }
     }
 
     fun togglePastDayHabitCompletion(item: PastDayHabitItem) {

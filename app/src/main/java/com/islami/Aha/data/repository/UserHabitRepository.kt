@@ -148,26 +148,29 @@ class UserHabitRepository @Inject constructor(
      * ini (sumber buka_aplikasi). Centang belakangan menimpanya. false bila sudah dicentang
      * hari ini atau jenisnya tidak punya Tertinggal.
      */
-    suspend fun markTertinggal(id: String): Boolean {
+    suspend fun markTertinggal(id: String, dateKey: String = DateUtils.getTodayKey()): Boolean {
         val todayKey = DateUtils.getTodayKey()
+        if (dateKey > todayKey) return false
         val current = userHabitDao.getHabitById(id) ?: return false
-        if (DateUtils.isToday(current.completedDateKey)) return false
+        // Hari ini: centang ada di habit itu sendiri. Hari lampau: pemanggil (Statistik) memastikan
+        // tanggal itu belum dicentang; baris "dikerjakan" juga ditolak recordTidakDariNotifikasi.
+        if (dateKey == todayKey && DateUtils.isToday(current.completedDateKey)) return false
         val slot = com.islami.Aha.data.research.ResearchLogRepository
             .slotForSunnahHabit(current.id, current.name, current.category)
         if (!researchLogRepository.recordTidakDariNotifikasi(
-                slot, todayKey, sumber = com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
+                slot, dateKey, sumber = com.islami.Aha.data.research.ResearchSchema.Sumber.BUKA_APLIKASI
             )
         ) return false
         researchLogRepository.scheduleUpload()
         return true
     }
 
-    /** Tanda "Tertinggal" hari ini dibatalkan (baris "dikerjakan" tidak disentuh). */
-    suspend fun batalkanTertinggal(id: String): Boolean {
+    /** Tanda "Tertinggal" pada [dateKey] dibatalkan (baris "dikerjakan" tidak disentuh). */
+    suspend fun batalkanTertinggal(id: String, dateKey: String = DateUtils.getTodayKey()): Boolean {
         val current = userHabitDao.getHabitById(id) ?: return false
         val slot = com.islami.Aha.data.research.ResearchLogRepository
             .slotForSunnahHabit(current.id, current.name, current.category)
-        if (!researchLogRepository.removeTidak(slot, DateUtils.getTodayKey())) return false
+        if (!researchLogRepository.removeTidak(slot, dateKey)) return false
         researchLogRepository.scheduleUpload()
         return true
     }

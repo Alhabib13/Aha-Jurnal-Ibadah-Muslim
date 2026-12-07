@@ -400,7 +400,7 @@ internal fun IsiLingkaran(selesai: Boolean, tertinggal: Boolean, ukuran: Dp, war
  * dengan tanda silang; mengetuknya lagi membatalkan tanda.
  */
 @Composable
-private fun TombolTertinggal(aktif: Boolean, onTandai: () -> Unit, onBatal: () -> Unit) {
+internal fun TombolTertinggal(aktif: Boolean, onTandai: () -> Unit, onBatal: () -> Unit) {
     val keterangan = if (aktif) "Ditandai tertinggal. Ketuk lagi untuk membatalkan." else "Belum ditandai"
     // 1.3.0: belum aktif = tombol netral bergaris "Tandai tertinggal" (dulu teks hijau "Tertinggal" yang
     // terbaca seperti status/selesai). Aktif = pil merah "Tertinggal" dengan silang.

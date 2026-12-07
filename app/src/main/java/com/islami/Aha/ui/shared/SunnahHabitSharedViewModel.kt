@@ -95,7 +95,9 @@ class SunnahHabitSharedViewModel @Inject constructor(
     }
 
     /** Tombol "Tertinggal" di kartu habit sunnah/puasa (lihat UserHabitRepository.markTertinggal). */
-    suspend fun markTertinggal(id: String): Boolean = repository.markTertinggal(id)
+    suspend fun markTertinggal(id: String, dateKey: String = com.islami.Aha.util.DateUtils.getTodayKey()): Boolean =
+        repository.markTertinggal(id, dateKey)
 
-    suspend fun batalkanTertinggal(id: String): Boolean = repository.batalkanTertinggal(id)
+    suspend fun batalkanTertinggal(id: String, dateKey: String = com.islami.Aha.util.DateUtils.getTodayKey()): Boolean =
+        repository.batalkanTertinggal(id, dateKey)
 }
