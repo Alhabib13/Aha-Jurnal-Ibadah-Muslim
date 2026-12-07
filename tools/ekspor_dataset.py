@@ -60,7 +60,8 @@ import xlsx_sederhana
 
 PROJECT = "aha-jurnal-ibadah-muslim"
 
-# Akun yang TIDAK boleh masuk dataset (akun uji, akun peneliti). Ubah di sini saja.
+# Akun yang TIDAK boleh masuk dataset (akun uji, akun peneliti). Salin juga ke AKUN_DIKECUALIKAN di
+# functions/ajakan.js (ajakan harian tidak dikirim ke akun ini).
 AKUN_DIKECUALIKAN = {
     "CGaucK5NM1W8rfpSUjn4h5Q3YSv1": "akun uji penelitian (akun Google di HP uji Mi 10T Pro)",
     "wFx2J0kZoIfNjWwbJF0pZx2I5qw2": "HP peneliti (Xiaomi, akun tanpa login)",

@@ -15,6 +15,7 @@
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 const P = require("./pengingat");
+const A = require("./ajakan");
 
 // Dimuat saat fungsi berjalan, bukan saat file dibaca: memuat Firestore di awal membuat analisis
 // deploy melewati batas 10 detik ("User code failed to load").
@@ -115,5 +116,108 @@ exports.cadanganPengingat = onSchedule(
       await batch.commit();
     }
     logger.info("cadanganPengingat", { ...hasil, dihapus: lama.size });
+  }
+);
+
+/**
+ * 1.3.1+: ajakan harian 20:00 WIB untuk peserta yang belum mencatat apa pun hari ini. Aturannya di
+ * ajakan.js. Hanya peserta (users/{uid} yang lolos pesertaAktif); semua keputusan dicatat di
+ * ajakan_harian/{uid}_{tanggal} (dibuat dengan create(): run ganda tidak mengirim dua kali).
+ */
+exports.ajakanHarian = onSchedule(
+  {
+    schedule: "0 20 * * *",
+    timeZone: "Asia/Jakarta",
+    region: "asia-southeast2",
+    memory: "256MiB",
+    timeoutSeconds: 300,
+    retryCount: 0,
+    maxInstances: 1,
+  },
+  async () => {
+    const { admin, db, Timestamp } = firebase();
+    const sekarang = Date.now();
+    const hariIni = A.tanggalWib(sekarang);
+    const tanggalCek = [0, 1, 2, 3].map((i) => A.tanggalWib(sekarang, i));
+
+    // Tanggal berlog per peserta (hari ini + BATAS_ABAI hari sebelumnya), hanya field yang perlu.
+    const berlog = new Map();
+    const logSnap = await db.collection("logs").where("tanggal", "in", tanggalCek).select("user_id", "tanggal").get();
+    for (const d of logSnap.docs) {
+      const { user_id: uid, tanggal } = d.data();
+      if (!uid) continue;
+      if (!berlog.has(uid)) berlog.set(uid, new Set());
+      berlog.get(uid).add(tanggal);
+    }
+
+    // Riwayat ajakan BATAS_ABAI hari terakhir.
+    const riwayat = new Map();
+    const lampau = tanggalCek.slice(1);
+    const ajakSnap = await db.collection("ajakan_harian").where("tanggal", "in", lampau).select("user_id", "tanggal", "status").get();
+    for (const d of ajakSnap.docs) {
+      const { user_id: uid, tanggal, status } = d.data();
+      if (!riwayat.has(uid)) riwayat.set(uid, {});
+      riwayat.get(uid)[tanggal] = status;
+    }
+
+    const hasil = { peserta: 0, sudahMencatat: 0, cuti: 0, sudahDiproses: 0, terkirim: 0, berhenti: 0, satuPerangkat: 0, tanpaToken: 0, tokenMati: 0, tokenDihapus: 0, gagal: 0, izinMati: 0 };
+    const tokenTerpakai = new Set();
+    const users = await db.collection("users").get();
+
+    for (const u of users.docs) {
+      const uid = u.id;
+      const profil = u.data();
+      if (!A.pesertaAktif(uid, profil)) continue;
+      hasil.peserta++;
+      const tglLog = berlog.get(uid);
+      if (tglLog && tglLog.has(hariIni)) { hasil.sudahMencatat++; continue; }
+
+      const cuti = await db.collection(`users/${uid}/periode_cuti`).get();
+      if (A.sedangCuti(cuti.docs.map((x) => x.data()), sekarang)) { hasil.cuti++; continue; }
+
+      const catatan = db.collection("ajakan_harian").doc(A.idCatatan(uid, hariIni));
+      const izin = profil.izin_notifikasi === false ? false : profil.izin_notifikasi === true ? true : null;
+      const dasar = { user_id: uid, tanggal: hariIni, dibuat: Timestamp.fromMillis(sekarang), izin_notifikasi: izin };
+
+      let status;
+      let token = null;
+      if (A.sudahDiabaikan(riwayat.get(uid), tglLog, sekarang)) {
+        status = A.S.BERHENTI;
+      } else {
+        const meta = await db.doc(`users/${uid}/meta/notifikasi`).get();
+        token = meta.exists ? P.tokenDari(meta.data()) : null;
+        if (!token) status = A.S.TANPA_TOKEN;
+        else if (tokenTerpakai.has(token)) status = A.S.SATU_PERANGKAT;
+      }
+
+      try {
+        await catatan.create({ ...dasar, status: status || "mengirim" });
+      } catch (e) {
+        if (e.code === 6) { hasil.sudahDiproses++; continue; } // ALREADY_EXISTS
+        throw e;
+      }
+      if (izin === false) hasil.izinMati++;
+      if (status === A.S.BERHENTI) { hasil.berhenti++; continue; }
+      if (status === A.S.TANPA_TOKEN) { hasil.tanpaToken++; continue; }
+      if (status === A.S.SATU_PERANGKAT) { hasil.satuPerangkat++; continue; }
+
+      tokenTerpakai.add(token);
+      try {
+        await admin.messaging().send(A.bangunPesan(token, hariIni));
+        hasil.terkirim++;
+        await catatan.update({ status: A.S.TERKIRIM });
+      } catch (e) {
+        const kode = e.code || (e.errorInfo && e.errorInfo.code) || "unknown";
+        if (P.tokenMati(kode)) {
+          hasil.tokenMati++;
+          if (await hapusTokenMati(db, uid, token)) hasil.tokenDihapus++;
+          await catatan.update({ status: A.S.TOKEN_MATI }).catch(() => {});
+        } else {
+          hasil.gagal++;
+          await catatan.update({ status: A.S.GAGAL, kode: String(kode) }).catch(() => {});
+        }
+      }
+    }
+    logger.info("ajakanHarian", { tanggal: hariIni, ...hasil });
   }
 );
