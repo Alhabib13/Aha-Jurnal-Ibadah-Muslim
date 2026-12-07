@@ -3,7 +3,7 @@
 Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalankan pemilik proyek sendiri
 (push, deploy, unggah ke Play). Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut.
 
-## Rilis 1.3.1 (versionCode 6) — status 6 Des 2026
+## Rilis 1.3.1 (versionCode 7) — status 7 Des 2026
 
 **Branch sumber: `rilis/1.3.1`** (berbasis tag `v1.3.0`; `main` sengaja tidak diubah, lihat keputusan rilis 1.3.0).
 1.3.0 (versionCode 5) sudah live di Play sejak 3 Des. **Target: Production 100% paling lambat Kamis 10 Des.**
@@ -12,6 +12,10 @@ Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalan
 
 ### Isi 1.3.1
 
+- (7 Des, versionCode 6 -> 7) Statistik › Catat susulan: tombol "Tandai tertinggal" untuk tanggal lampau
+  (sholat wajib, sholat sunnah, puasa), sama dengan Beranda; sholat wajib lanjut ke pertanyaan alasan.
+  Diuji di emulator 7 Des: tandai, alasan, batal, centang sesudah ditandai (jadi dikerjakan, alasan terhapus),
+  ringkasan "ditandai tertinggal" ikut berubah. AAB vc 6 tanggal 6 Des tidak dipakai.
 - Tur Beranda (coach mark) menggantikan tutorial; bisa diputar lagi dari Profil › Bantuan.
 - Ajakan ulasan In-App Review sekali setelah 5 hari aktif, netral (tidak menyaring bintang); baris Beri ulasan
   dan Kirim masukan (email) di Profil › Bantuan.
@@ -44,7 +48,7 @@ Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalan
 - [ ] **(PM)** Deploy fungsi versi hapus-token-mati:
       `firebase deploy --only functions --project aha-jurnal-ibadah-muslim`. Cek log: field `tokenDihapus` muncul.
 - [ ] **(PM)** `git push origin rilis/1.3.1` (lewat `! git push`).
-- [ ] **(PM)** Play Console › Production › Buat rilis › unggah `app-release.aab` (versionCode 6), catatan rilis
+- [ ] **(PM)** Play Console › Production › Buat rilis › unggah `app-release.aab` (versionCode 7), catatan rilis
       bahasa Indonesia, peluncuran bertahap lalu 100% paling lambat Kamis 10 Des.
 - [ ] **(PM)** Data safety tidak berubah dari 1.3.0 (tidak ada data baru yang dikumpulkan; token FCM sudah ada
       sejak 1.3.0). Deklarasi izin lokasi tetap tenggat 28 Jan 2027.
