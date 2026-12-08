@@ -73,3 +73,39 @@ test("bangunPesan = notification message ber-ikon Aha, semua data string", () =>
 test("idCatatan", () => {
   assert.equal(A.idCatatan("abc", "2026-12-07"), "abc_2026-12-07");
 });
+
+test("loginDariPenyedia sama dengan ekspor_dataset.py", () => {
+  assert.equal(A.loginDariPenyedia(["google.com", "password"]), "google");
+  assert.equal(A.loginDariPenyedia(["password"]), "email");
+  assert.equal(A.loginDariPenyedia([]), "anonim");
+  assert.equal(A.loginDariPenyedia(undefined), "anonim");
+  assert.equal(A.loginDariPenyedia(["phone"]), "lainnya");
+});
+
+test("dataKurang: hanya yang bisa dilengkapi pengguna", () => {
+  const lengkap = { umur: 22, negara: "Indonesia" };
+  assert.deepEqual(A.dataKurang(lengkap, "google"), []);
+  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25", negara: "Indonesia" }, "email"), []); // rentang dewasa cukup
+  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25" }, "google"), ["domisili"]);
+  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25" }, "anonim"), ["domisili", "login akun"]);
+  assert.deepEqual(A.dataKurang({ rentang_umur: "15-18" }, "anonim"), ["umur", "domisili", "login akun"]);
+  assert.deepEqual(A.dataKurang({ umur: 16 }, "anonim"), []); // di bawah 18: tidak diajak
+  assert.deepEqual(A.dataKurang({ umur: 30, negara: "Malaysia" }, "anonim"), []); // luar Indonesia
+  assert.deepEqual(A.dataKurang({ umur: 30, negara: "Indonesia" }, null), []); // jenis akun tak diketahui
+});
+
+test("giliranLengkapi: maks 2 kali, jeda 3 hari", () => {
+  assert.equal(A.giliranLengkapi(undefined, T), true);
+  assert.equal(A.giliranLengkapi(["2026-12-06"], T), false);
+  assert.equal(A.giliranLengkapi(["2026-12-05"], T), false);
+  assert.equal(A.giliranLengkapi(["2026-12-04"], T), true);
+  assert.equal(A.giliranLengkapi(["2026-12-01", "2026-12-04"], T), false);
+});
+
+test("bangunPesanLengkapi menyebut yang kurang", () => {
+  const m = A.bangunPesanLengkapi("tok", "2026-12-07", ["umur", "domisili", "login akun"]);
+  assert.match(m.notification.body, /umur, domisili dan login akun\.$/);
+  assert.match(A.bangunPesanLengkapi("t", "x", ["domisili"]).notification.body, /melengkapi domisili\.$/);
+  assert.deepEqual(m.data, { jenis: "lengkapi_data", tanggal: "2026-12-07" });
+  assert.equal(m.android.notification.icon, "ic_stat_aha");
+});

@@ -24,6 +24,15 @@ const BATAS_ABAI = 3;
 const TTL_PESAN_MS = 3 * 60 * 60 * 1000; // HP mati sampai 23:00: pesan dibuang, besok tidak relevan
 
 const JENIS_AJAKAN = "ajakan_harian";
+/** Pesan "Lengkapi data penelitian" yang menggantikan ajakan pada malam itu. */
+const JENIS_LENGKAPI = "lengkapi_data";
+const LENGKAPI_MAKS = 2;
+const LENGKAPI_JEDA_HARI = 3;
+
+// Sama dengan tools/ekspor_dataset.py (UMUR_MIN, NEGARA_SYARAT, RENTANG_DEWASA).
+const UMUR_MIN = 18;
+const NEGARA_SYARAT = "Indonesia";
+const RENTANG_DEWASA = new Set(["19-25", "26-35", ">35"]);
 const KANAL_AJAKAN = "aha_ajakan_harian";
 
 // Status di ajakan_harian/{uid}_{tanggal}.
@@ -102,6 +111,60 @@ function sudahDiabaikan(riwayat, tanggalBerlog, sekarangMs) {
   return true;
 }
 
+/** Jenis akun dari providerId Firebase Auth (sama dengan status_auth_dari_providers di ekspor_dataset.py). */
+function loginDariPenyedia(daftar) {
+  const p = new Set(daftar || []);
+  if (p.has("google.com")) return "google";
+  if (p.has("password")) return "email";
+  return p.size === 0 ? "anonim" : "lainnya";
+}
+
+/**
+ * Data penelitian yang masih bisa dilengkapi pengguna: [] = lengkap, atau tidak ada yang bisa diperbaiki
+ * (umur angka di bawah 18 / negara bukan Indonesia: tidak diajak). Sama dengan alasan_tidak_memenuhi
+ * di ekspor_dataset.py untuk umur, domisili, dan jenis akun. [login] = status_login profil atau dari Auth.
+ */
+function dataKurang(profil, login) {
+  const p = profil || {};
+  if (Number.isInteger(p.umur) && p.umur < UMUR_MIN) return [];
+  if (p.negara && p.negara !== NEGARA_SYARAT) return [];
+  const kurang = [];
+  if (!Number.isInteger(p.umur) && !RENTANG_DEWASA.has(p.rentang_umur)) kurang.push("umur");
+  if (!p.negara) kurang.push("domisili");
+  if (login === "anonim") kurang.push("login akun");
+  return kurang;
+}
+
+/** true bila malam ini giliran pesan Lengkapi data: [tanggalTerkirim] = tanggal kiriman lengkapi sebelumnya. */
+function giliranLengkapi(tanggalTerkirim, sekarangMs) {
+  const t = [...(tanggalTerkirim || [])].sort();
+  if (t.length >= LENGKAPI_MAKS) return false;
+  if (t.length === 0) return true;
+  return t[t.length - 1] <= tanggalWib(sekarangMs, LENGKAPI_JEDA_HARI);
+}
+
+function gabungDaftar(x) {
+  return x.length <= 1 ? x.join("") : x.slice(0, -1).join(", ") + " dan " + x[x.length - 1];
+}
+
+/** Pesan Lengkapi data. [kurang] = hasil dataKurang (tidak kosong). */
+function bangunPesanLengkapi(token, tanggal, kurang) {
+  return {
+    token,
+    notification: {
+      title: "Data penelitianmu belum lengkap",
+      body: `Perbarui Aha di Play Store, lalu buka aplikasinya untuk melengkapi ${gabungDaftar(kurang)}.`,
+    },
+    data: { jenis: JENIS_LENGKAPI, tanggal: String(tanggal) },
+    android: {
+      priority: "normal",
+      ttl: TTL_PESAN_MS,
+      collapseKey: JENIS_LENGKAPI,
+      notification: { channelId: KANAL_AJAKAN, icon: "ic_stat_aha", tag: JENIS_LENGKAPI },
+    },
+  };
+}
+
 /** ID dokumen catatan ajakan: satu peserta satu ajakan per tanggal. */
 function idCatatan(uid, tanggal) {
   return `${uid}_${tanggal}`;
@@ -126,6 +189,8 @@ function bangunPesan(token, tanggal) {
 }
 
 module.exports = {
+  JENIS_LENGKAPI, LENGKAPI_MAKS, LENGKAPI_JEDA_HARI, loginDariPenyedia, dataKurang, giliranLengkapi,
+  bangunPesanLengkapi,
   HARI_MS, BATAS_ABAI, TTL_PESAN_MS, JENIS_AJAKAN, KANAL_AJAKAN, S, AKUN_DIKECUALIKAN,
   tanggalWib, awalHariWib, pesertaAktif, sedangCuti, sudahDiabaikan, idCatatan, bangunPesan,
 };

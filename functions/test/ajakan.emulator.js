@@ -24,7 +24,7 @@ const { Timestamp } = admin.firestore;
   const H = A.tanggalWib(now), H1 = A.tanggalWib(now, 1), H2 = A.tanggalWib(now, 2), H3 = A.tanggalWib(now, 3);
   const tulis = (p, d) => db.doc(p).set(d);
   const tok = (c) => c.repeat(40);
-  const setuju = { disetujui_pada: Timestamp.fromMillis(now - 864e5 * 10) };
+  const setuju = { disetujui_pada: Timestamp.fromMillis(now - 864e5 * 10), umur: 25, negara: "Indonesia", status_login: "google" };
   // a: belum mencatat -> terkirim
   await tulis("users/a", { ...setuju, izin_notifikasi: true }); await tulis("users/a/meta/notifikasi", { fcm_token: tok("A") });
   // b: sudah mencatat hari ini (udzur juga log) -> tidak
@@ -49,10 +49,29 @@ const { Timestamp } = admin.firestore;
   await tulis("users/CGaucK5NM1W8rfpSUjn4h5Q3YSv1", setuju); await tulis("users/CGaucK5NM1W8rfpSUjn4h5Q3YSv1/meta/notifikasi", { fcm_token: tok("X") });
   await tulis("users/j", { ...setuju, jenis_build: "debug" }); await tulis("users/j/meta/notifikasi", { fcm_token: tok("J") });
 
+  // k: domisili kosong, sudah mencatat hari ini -> tetap dapat Lengkapi data
+  await tulis("users/k", { ...setuju, negara: null, status_login: "anonim" }); await tulis("users/k/meta/notifikasi", { fcm_token: tok("K") });
+  await tulis("logs/k1", { user_id: "k", tanggal: H, status: "dikerjakan" });
+  // l: kurang domisili tapi sudah 2 kali dikirimi -> ajakan biasa
+  await tulis("users/l", { ...setuju, negara: null }); await tulis("users/l/meta/notifikasi", { fcm_token: tok("L") });
+  for (const t of [H2, A.tanggalWib(now, 6)]) await tulis(`ajakan_harian/l_${t}`, { user_id: "l", tanggal: t, status: "terkirim", jenis: "lengkapi_data" });
+  // m: dikirimi Lengkapi data kemarin -> belum giliran; jalan seperti ajakan biasa, dan kiriman lengkapi tidak masuk rantai diabaikan
+  await tulis("users/m", { ...setuju, negara: null }); await tulis("users/m/meta/notifikasi", { fcm_token: tok("M") });
+  await tulis(`ajakan_harian/m_${H1}`, { user_id: "m", tanggal: H1, status: "terkirim", jenis: "lengkapi_data" });
+  for (const t of [H2, H3]) await tulis(`ajakan_harian/m_${t}`, { user_id: "m", tanggal: t, status: "terkirim" });
+
   await fungsi.ajakanHarian.run({});
   const st = async (u) => { const d = await db.doc(`ajakan_harian/${u}_${H}`).get(); return d.exists ? d.data().status : null; };
   // urutan dokumen users menentukan siapa pemilik token bersama: a < f (urut ID)
-  assert.deepEqual(terkirim.map((m) => m.token).sort(), [tok("A"), tok("E")].sort());
+  assert.deepEqual(terkirim.map((m) => m.token).sort(), [tok("A"), tok("E"), tok("K"), tok("L"), tok("M")].sort());
+  const ke = (c) => terkirim.find((m) => m.token === tok(c));
+  assert.equal(ke("K").data.jenis, "lengkapi_data");
+  assert.match(ke("K").notification.body, /domisili dan login akun/);
+  assert.deepEqual((await db.doc(`ajakan_harian/k_${H}`).get()).data().data_kurang, ["domisili", "login akun"]);
+  assert.equal(ke("L").data.jenis, "ajakan_harian");
+  assert.equal(ke("M").data.jenis, "ajakan_harian");
+  assert.equal(ke("A").data.jenis, "ajakan_harian");
+  assert.equal((await db.doc(`ajakan_harian/a_${H}`).get()).data().jenis, "ajakan_harian");
   assert.equal(await st("a"), "terkirim");
   assert.equal(await st("b"), null);
   assert.equal(await st("c"), null);
@@ -69,7 +88,7 @@ const { Timestamp } = admin.firestore;
   assert.equal(terkirim[0].notification.title.length > 0, true);
 
   await fungsi.ajakanHarian.run({}); // run ganda
-  assert.equal(terkirim.length, 2, "tidak dikirim dua kali");
+  assert.equal(terkirim.length, 5, "tidak dikirim dua kali");
   console.log("AJAKAN OK");
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

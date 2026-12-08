@@ -44,6 +44,16 @@ async function hapusTokenMati(db, uid, tokenMatiIni) {
   }
 }
 
+/** Jenis akun dari Firebase Auth untuk profil lama tanpa status_login; null bila gagal/tidak ada. */
+async function loginDariAuth(admin, uid) {
+  try {
+    const u = await admin.auth().getUser(uid);
+    return A.loginDariPenyedia((u.providerData || []).map((x) => x.providerId));
+  } catch (e) {
+    return null;
+  }
+}
+
 exports.cadanganPengingat = onSchedule(
   {
     schedule: "every 5 minutes",
@@ -123,6 +133,8 @@ exports.cadanganPengingat = onSchedule(
  * 1.3.1+: ajakan harian 20:00 WIB untuk peserta yang belum mencatat apa pun hari ini. Aturannya di
  * ajakan.js. Hanya peserta (users/{uid} yang lolos pesertaAktif); semua keputusan dicatat di
  * ajakan_harian/{uid}_{tanggal} (dibuat dengan create(): run ganda tidak mengirim dua kali).
+ * Peserta yang data penelitiannya masih bisa dilengkapi (umur, domisili, login akun) menerima pesan
+ * "Lengkapi data" sebagai ganti ajakan, paling banyak 2 kali berjeda 3 hari (field jenis + data_kurang).
  */
 exports.ajakanHarian = onSchedule(
   {
@@ -153,14 +165,25 @@ exports.ajakanHarian = onSchedule(
     // Riwayat ajakan BATAS_ABAI hari terakhir.
     const riwayat = new Map();
     const lampau = tanggalCek.slice(1);
-    const ajakSnap = await db.collection("ajakan_harian").where("tanggal", "in", lampau).select("user_id", "tanggal", "status").get();
+    const ajakSnap = await db.collection("ajakan_harian").where("tanggal", "in", lampau).select("user_id", "tanggal", "status", "jenis").get();
     for (const d of ajakSnap.docs) {
-      const { user_id: uid, tanggal, status } = d.data();
+      const { user_id: uid, tanggal, status, jenis } = d.data();
+      if (jenis === A.JENIS_LENGKAPI) continue; // pesan Lengkapi data bukan bagian rantai "diabaikan"
       if (!riwayat.has(uid)) riwayat.set(uid, {});
       riwayat.get(uid)[tanggal] = status;
     }
 
-    const hasil = { peserta: 0, sudahMencatat: 0, cuti: 0, sudahDiproses: 0, terkirim: 0, berhenti: 0, satuPerangkat: 0, tanpaToken: 0, tokenMati: 0, tokenDihapus: 0, gagal: 0, izinMati: 0 };
+    // Tanggal kiriman Lengkapi data yang sudah sampai (maks LENGKAPI_MAKS, jeda LENGKAPI_JEDA_HARI).
+    const lengkapiTerkirim = new Map();
+    const lengkapiSnap = await db.collection("ajakan_harian").where("jenis", "==", A.JENIS_LENGKAPI).select("user_id", "tanggal", "status").get();
+    for (const d of lengkapiSnap.docs) {
+      const { user_id: uid, tanggal, status } = d.data();
+      if (status !== A.S.TERKIRIM) continue;
+      if (!lengkapiTerkirim.has(uid)) lengkapiTerkirim.set(uid, []);
+      lengkapiTerkirim.get(uid).push(tanggal);
+    }
+
+    const hasil = { peserta: 0, sudahMencatat: 0, cuti: 0, sudahDiproses: 0, terkirim: 0, berhenti: 0, satuPerangkat: 0, tanpaToken: 0, tokenMati: 0, tokenDihapus: 0, gagal: 0, izinMati: 0, lengkapi: 0 };
     const tokenTerpakai = new Set();
     const users = await db.collection("users").get();
 
@@ -170,18 +193,31 @@ exports.ajakanHarian = onSchedule(
       if (!A.pesertaAktif(uid, profil)) continue;
       hasil.peserta++;
       const tglLog = berlog.get(uid);
-      if (tglLog && tglLog.has(hariIni)) { hasil.sudahMencatat++; continue; }
 
-      const cuti = await db.collection(`users/${uid}/periode_cuti`).get();
-      if (A.sedangCuti(cuti.docs.map((x) => x.data()), sekarang)) { hasil.cuti++; continue; }
+      // Lengkapi data: menggantikan ajakan malam ini, walau sudah mencatat atau sedang cuti.
+      let kurang = [];
+      if (A.giliranLengkapi(lengkapiTerkirim.get(uid), sekarang)) {
+        kurang = A.dataKurang(profil, profil.status_login || (await loginDariAuth(admin, uid)));
+      }
+      const lengkapi = kurang.length > 0;
+
+      if (!lengkapi) {
+        if (tglLog && tglLog.has(hariIni)) { hasil.sudahMencatat++; continue; }
+        const cuti = await db.collection(`users/${uid}/periode_cuti`).get();
+        if (A.sedangCuti(cuti.docs.map((x) => x.data()), sekarang)) { hasil.cuti++; continue; }
+      }
 
       const catatan = db.collection("ajakan_harian").doc(A.idCatatan(uid, hariIni));
       const izin = profil.izin_notifikasi === false ? false : profil.izin_notifikasi === true ? true : null;
-      const dasar = { user_id: uid, tanggal: hariIni, dibuat: Timestamp.fromMillis(sekarang), izin_notifikasi: izin };
+      const dasar = {
+        user_id: uid, tanggal: hariIni, dibuat: Timestamp.fromMillis(sekarang), izin_notifikasi: izin,
+        jenis: lengkapi ? A.JENIS_LENGKAPI : A.JENIS_AJAKAN,
+        ...(lengkapi ? { data_kurang: kurang } : {}),
+      };
 
       let status;
       let token = null;
-      if (A.sudahDiabaikan(riwayat.get(uid), tglLog, sekarang)) {
+      if (!lengkapi && A.sudahDiabaikan(riwayat.get(uid), tglLog, sekarang)) {
         status = A.S.BERHENTI;
       } else {
         const meta = await db.doc(`users/${uid}/meta/notifikasi`).get();
@@ -203,8 +239,9 @@ exports.ajakanHarian = onSchedule(
 
       tokenTerpakai.add(token);
       try {
-        await admin.messaging().send(A.bangunPesan(token, hariIni));
+        await admin.messaging().send(lengkapi ? A.bangunPesanLengkapi(token, hariIni, kurang) : A.bangunPesan(token, hariIni));
         hasil.terkirim++;
+        if (lengkapi) hasil.lengkapi++;
         await catatan.update({ status: A.S.TERKIRIM });
       } catch (e) {
         const kode = e.code || (e.errorInfo && e.errorInfo.code) || "unknown";
