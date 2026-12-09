@@ -85,9 +85,9 @@ test("loginDariPenyedia sama dengan ekspor_dataset.py", () => {
 test("dataKurang: hanya yang bisa dilengkapi pengguna", () => {
   const lengkap = { umur: 22, negara: "Indonesia" };
   assert.deepEqual(A.dataKurang(lengkap, "google"), []);
-  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25", negara: "Indonesia" }, "email"), []); // rentang dewasa cukup
-  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25" }, "google"), ["domisili"]);
-  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25" }, "anonim"), ["domisili", "login akun"]);
+  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25", negara: "Indonesia" }, "email"), ["umur"]); // umur angka diminta
+  assert.deepEqual(A.dataKurang({ umur: 30 }, "google"), ["domisili"]);
+  assert.deepEqual(A.dataKurang({ rentang_umur: "19-25" }, "anonim"), ["umur", "domisili", "login akun"]);
   assert.deepEqual(A.dataKurang({ rentang_umur: "15-18" }, "anonim"), ["umur", "domisili", "login akun"]);
   assert.deepEqual(A.dataKurang({ umur: 16 }, "anonim"), []); // di bawah 18: tidak diajak
   assert.deepEqual(A.dataKurang({ umur: 30, negara: "Malaysia" }, "anonim"), []); // luar Indonesia

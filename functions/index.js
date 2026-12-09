@@ -44,12 +44,18 @@ async function hapusTokenMati(db, uid, tokenMatiIni) {
   }
 }
 
-/** Jenis akun dari Firebase Auth untuk profil lama tanpa status_login; null bila gagal/tidak ada. */
-async function loginDariAuth(admin, uid) {
+/**
+ * Jenis akun dari Firebase Auth untuk profil lama tanpa status_login; null bila gagal/tidak ada.
+ * Akun layanan fungsi perlu peran Firebase Authentication Viewer (roles/firebaseauth.viewer); tanpa itu
+ * setiap lookup gagal (PERMISSION_DENIED) dan "login akun" tidak pernah disebut di pesan Lengkapi data.
+ */
+async function loginDariAuth(admin, uid, galat) {
   try {
     const u = await admin.auth().getUser(uid);
     return A.loginDariPenyedia((u.providerData || []).map((x) => x.providerId));
   } catch (e) {
+    const kode = e.code || (e.errorInfo && e.errorInfo.code) || "unknown";
+    galat[kode] = (galat[kode] || 0) + 1;
     return null;
   }
 }
@@ -185,6 +191,7 @@ exports.ajakanHarian = onSchedule(
 
     const hasil = { peserta: 0, sudahMencatat: 0, cuti: 0, sudahDiproses: 0, terkirim: 0, berhenti: 0, satuPerangkat: 0, tanpaToken: 0, tokenMati: 0, tokenDihapus: 0, gagal: 0, izinMati: 0, lengkapi: 0 };
     const tokenTerpakai = new Set();
+    const galatAuth = {};
     const users = await db.collection("users").get();
 
     for (const u of users.docs) {
@@ -197,7 +204,7 @@ exports.ajakanHarian = onSchedule(
       // Lengkapi data: menggantikan ajakan malam ini, walau sudah mencatat atau sedang cuti.
       let kurang = [];
       if (A.giliranLengkapi(lengkapiTerkirim.get(uid), sekarang)) {
-        kurang = A.dataKurang(profil, profil.status_login || (await loginDariAuth(admin, uid)));
+        kurang = A.dataKurang(profil, profil.status_login || (await loginDariAuth(admin, uid, galatAuth)));
       }
       const lengkapi = kurang.length > 0;
 
@@ -255,6 +262,7 @@ exports.ajakanHarian = onSchedule(
         }
       }
     }
+    if (Object.keys(galatAuth).length) logger.warn("ajakanHarian: lookup Auth gagal", galatAuth);
     logger.info("ajakanHarian", { tanggal: hariIni, ...hasil });
   }
 );

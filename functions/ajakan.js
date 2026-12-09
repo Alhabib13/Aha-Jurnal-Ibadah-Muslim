@@ -29,10 +29,9 @@ const JENIS_LENGKAPI = "lengkapi_data";
 const LENGKAPI_MAKS = 2;
 const LENGKAPI_JEDA_HARI = 3;
 
-// Sama dengan tools/ekspor_dataset.py (UMUR_MIN, NEGARA_SYARAT, RENTANG_DEWASA).
+// Sama dengan tools/ekspor_dataset.py (UMUR_MIN, NEGARA_SYARAT).
 const UMUR_MIN = 18;
 const NEGARA_SYARAT = "Indonesia";
-const RENTANG_DEWASA = new Set(["19-25", "26-35", ">35"]);
 const KANAL_AJAKAN = "aha_ajakan_harian";
 
 // Status di ajakan_harian/{uid}_{tanggal}.
@@ -121,15 +120,18 @@ function loginDariPenyedia(daftar) {
 
 /**
  * Data penelitian yang masih bisa dilengkapi pengguna: [] = lengkap, atau tidak ada yang bisa diperbaiki
- * (umur angka di bawah 18 / negara bukan Indonesia: tidak diajak). Sama dengan alasan_tidak_memenuhi
- * di ekspor_dataset.py untuk umur, domisili, dan jenis akun. [login] = status_login profil atau dari Auth.
+ * (umur angka di bawah 18 / negara bukan Indonesia: tidak diajak). Domisili dan jenis akun sama dengan
+ * alasan_tidak_memenuhi di ekspor_dataset.py; umur diminta dalam angka. [login] = status_login profil atau
+ * dari Auth (null = tidak diketahui: login akun tidak disebut).
  */
 function dataKurang(profil, login) {
   const p = profil || {};
   if (Number.isInteger(p.umur) && p.umur < UMUR_MIN) return [];
   if (p.negara && p.negara !== NEGARA_SYARAT) return [];
   const kurang = [];
-  if (!Number.isInteger(p.umur) && !RENTANG_DEWASA.has(p.rentang_umur)) kurang.push("umur");
+  // Umur angka: profil lama hanya punya rentang. Rentang dewasa sudah cukup untuk syarat >= 18, tetapi
+  // kolom umur dataset tetap kosong, dan pop-up aplikasi memang menanyakan umur angka.
+  if (!Number.isInteger(p.umur)) kurang.push("umur");
   if (!p.negara) kurang.push("domisili");
   if (login === "anonim") kurang.push("login akun");
   return kurang;
