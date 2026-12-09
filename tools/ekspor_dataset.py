@@ -15,8 +15,13 @@ Contoh_Dataset_Aha_2_Responden.xlsx dan Kamus_Variabel_Dataset_Aha.xlsx (Paket 4
   ringkasan.txt      responden lolos/ditolak & alasannya, syarat dataset, kekosongan field, aturan fiqih
 
 SYARAT DATASET: pengguna (Biodata.memenuhi_syarat) = menyetujui & belum ditarik, umur >= 18, negara
-Indonesia, login bukan anonim; minggu (Dataset_Mingguan.masuk_dataset) = pengguna memenuhi syarat dan
-hari_aktif >= 4. Baris yang tidak memenuhi tetap ditulis dengan penandanya supaya bisa diperiksa.
+Indonesia, login bukan anonim. Biodata.status_syarat membedakan yang tidak memenuhi:
+  memenuhi       = memenuhi_syarat ya;
+  belum_lengkap  = hanya kurang data yang bisa dilengkapi nanti (domisili kosong, akun anonim, jenis akun
+                   tidak diketahui, umur kosong tanpa rentang); peserta anonim memang diizinkan;
+  tidak_memenuhi = umur < 18 atau rentang 15-18, negara bukan Indonesia, akun dihapus, dst.
+Minggu (Dataset_Mingguan.masuk_dataset) = hari_aktif >= 4 dan status_syarat memenuhi ATAU belum_lengkap
+(bawaan); dengan --hanya-lengkap: hanya memenuhi. Baris yang tidak masuk tetap ditulis dengan penandanya.
 
 MINGGU PENELITIAN (A1): Senin 00:00 s.d. Minggu 23:59 waktu lokal pengguna. Kolom `tanggal` sudah
 tanggal lokal HP, jadi minggu_ke = ((tanggal - mulai).days // 7) + 1. Dengan --mulai (harus Senin) dan
@@ -45,6 +50,7 @@ Pemakaian:
   python tools/ekspor_dataset.py --keluar D:/x                   # ke folder lain
   python tools/ekspor_dataset.py --mulai 2026-11-23 --minggu 4   # hanya 4 minggu penelitian
   python tools/ekspor_dataset.py --tanpa-aturan-cuti             # tanpa aturan fiqih kasus batas
+  python tools/ekspor_dataset.py --hanya-lengkap                 # minggu peserta belum_lengkap tidak masuk
 """
 import argparse
 import csv
@@ -377,9 +383,33 @@ KOLOM_BIODATA = [
     "user_id", "jenis_kelamin", "umur", "kelompok_umur", "status_aktivitas", "domisili_kabkota", "provinsi",
     "negara", "sumber_domisili", "pilihan_awal", "manufaktur", "izin_lokasi", "izin_notifikasi", "status_login",
     "tanggal_mulai", "disetujui_pada", "ditarik_pada", "memenuhi_syarat",
-    # Tambahan (tidak ada di contoh): data lama, sumber status_login (profil / auth), alasan tidak memenuhi syarat.
-    "rentang_umur", "status_login_sumber", "alasan_tidak_memenuhi",
+    # Tambahan (tidak ada di contoh): data lama, sumber status_login (profil / auth), alasan tidak memenuhi syarat,
+    # status_syarat (memenuhi / belum_lengkap / tidak_memenuhi).
+    "rentang_umur", "status_login_sumber", "alasan_tidak_memenuhi", "status_syarat",
 ]
+
+# Alasan yang hanya berarti data belum lengkap (bisa dilengkapi peserta nanti): status_syarat = belum_lengkap.
+ALASAN_BISA_DILENGKAPI = {"domisili kosong", "akun anonim", "jenis akun tidak diketahui", "umur tidak diketahui"}
+STATUS_MEMENUHI, STATUS_BELUM_LENGKAP, STATUS_TIDAK_MEMENUHI = "memenuhi", "belum_lengkap", "tidak_memenuhi"
+
+
+def status_syarat(p, alasan):
+    """memenuhi / belum_lengkap / tidak_memenuhi. Umur tidak diketahui hanya belum_lengkap bila tidak ada rentang
+    sama sekali: rentang 15-18 bisa di bawah 18 tahun, jadi tidak_memenuhi sampai umur angka diisi."""
+    if not alasan:
+        return STATUS_MEMENUHI
+    if any(a not in ALASAN_BISA_DILENGKAPI for a in alasan):
+        return STATUS_TIDAK_MEMENUHI
+    if "umur tidak diketahui" in alasan and p.get("rentang_umur"):
+        return STATUS_TIDAK_MEMENUHI
+    return STATUS_BELUM_LENGKAP
+
+
+def pengguna_masuk(bio, sertakan_belum_lengkap=True):
+    """Pengguna boleh masuk Dataset_Mingguan.masuk_dataset (syarat hari_aktif dicek terpisah)."""
+    if bio.get("memenuhi_syarat") == "ya":
+        return True
+    return sertakan_belum_lengkap and bio.get("status_syarat") == STATUS_BELUM_LENGKAP
 RENTANG_DEWASA = {"19-25", "26-35", ">35"}
 
 
@@ -461,6 +491,7 @@ def baris_biodata(uid, p, status_auth=None):
         "memenuhi_syarat": "tidak" if alasan else "ya",
         "rentang_umur": p.get("rentang_umur"),
         "alasan_tidak_memenuhi": "; ".join(alasan) or None,
+        "status_syarat": status_syarat(p, alasan),
     }
 
 
@@ -581,10 +612,11 @@ def _dasar_selisih(l):
             and l.get("selisih_menit_dari_adzan") is not None)
 
 
-def fitur_mingguan(logs, biodata, mulai):
+def fitur_mingguan(logs, biodata, mulai, sertakan_belum_lengkap=True):
     """
     logs: log lolos SETELAH aturan fiqih, dengan minggu_ke (saring_minggu). biodata: {uid: baris_biodata}.
     mulai: Senin minggu ke-1. Satu baris per (responden, minggu yang punya catatan).
+    sertakan_belum_lengkap: peserta status_syarat belum_lengkap ikut masuk_dataset (lihat pengguna_masuk).
     """
     per = {}
     for l in logs:
@@ -645,7 +677,7 @@ def fitur_mingguan(logs, biodata, mulai):
         b["rata_checklist_per_hari"] = round(len(centang) / 7, 3)
         b["konsistensi_mencatat"] = round(k["hari_aktif"] / 7, 3)
         b["profil"] = None  # Diisi pakar (pelabelan menyusul).
-        b["masuk_dataset"] = "ya" if (k["hari_aktif"] >= HARI_AKTIF_MIN and bio.get("memenuhi_syarat") == "ya") else "tidak"
+        b["masuk_dataset"] = "ya" if (k["hari_aktif"] >= HARI_AKTIF_MIN and pengguna_masuk(bio, sertakan_belum_lengkap)) else "tidak"
         hasil.append(b)
     # perubahan_checklist = (minggu ini - minggu lalu) / minggu lalu; kosong di minggu 1 atau bila minggu lalu 0.
     per_minggu = {(b["user_id"], b["minggu_ke"]): b["jumlah_checklist"] for b in hasil}
@@ -703,7 +735,11 @@ KETERANGAN = [
     "Disusun oleh tools/ekspor_dataset.py dari Firestore (hanya membaca). Kolom kode_responden tidak disertakan.",
     "Syarat pengguna (Biodata.memenuhi_syarat): menyetujui & belum berhenti, umur >= 18, negara Indonesia, "
     "bukan akun anonim. Akun di AKUN_DIKECUALIKAN dibuang seluruhnya.",
-    "Syarat minggu (Dataset_Mingguan.masuk_dataset): pengguna memenuhi syarat dan hari_aktif >= 4.",
+    "status_syarat (Biodata): memenuhi; belum_lengkap = hanya kurang domisili, login akun (anonim), atau umur yang "
+    "belum diisi sama sekali (data bisa dilengkapi nanti; peserta anonim diizinkan); tidak_memenuhi = selain itu "
+    "(umur < 18 atau rentang 15-18, negara bukan Indonesia, akun dihapus).",
+    "Syarat minggu (Dataset_Mingguan.masuk_dataset): status_syarat memenuhi atau belum_lengkap, dan hari_aktif >= 4 "
+    "(ekspor dengan --hanya-lengkap: hanya memenuhi).",
     "Umur: kolom umur dari profil versi baru. Profil versi lama hanya punya rentang_umur: dipakai HANYA untuk "
     "kriteria umur >= 18 (19-25, 26-35, >35), kolom umur tetap kosong.",
     "status_login: dari profil (versi baru). Profil versi lama tanpa status_login: dari Firebase Auth berdasarkan UID "
@@ -997,7 +1033,7 @@ def _persen(n, t):
     return f"{n} dari {t}" + (f" ({100 * n / t:.0f}%)" if t else "")
 
 
-def baris_ringkasan_paket4(biodata, mingguan, kosong, aturan, periode_baris):
+def baris_ringkasan_paket4(biodata, mingguan, kosong, aturan, periode_baris, sertakan_belum_lengkap=True):
     """Bagian ringkasan.txt untuk Paket 4: syarat dataset, kekosongan field, aturan fiqih."""
     bio = list(biodata.values())
     alasan = hitung(a for b in bio for a in (b["alasan_tidak_memenuhi"] or "").split("; ") if a)
@@ -1005,8 +1041,11 @@ def baris_ringkasan_paket4(biodata, mingguan, kosong, aturan, periode_baris):
          f"  memenuhi: {sum(1 for x in bio if x['memenuhi_syarat'] == 'ya')}, "
          f"tidak: {sum(1 for x in bio if x['memenuhi_syarat'] == 'tidak')}"]
     b += [f"    - {k}: {n}" for k, n in alasan]
+    st = hitung(x.get("status_syarat") for x in bio)
+    b += ["  status_syarat: " + ", ".join(f"{k} {n}" for k, n in st)]
     b += ["", f"Minggu (Dataset_Mingguan): {len(mingguan)} baris, masuk_dataset = ya: "
-              f"{sum(1 for m in mingguan if m['masuk_dataset'] == 'ya')} (syarat hari_aktif >= {HARI_AKTIF_MIN})"]
+              f"{sum(1 for m in mingguan if m['masuk_dataset'] == 'ya')} (syarat hari_aktif >= {HARI_AKTIF_MIN}; "
+              + ("peserta belum_lengkap ikut)" if sertakan_belum_lengkap else "hanya peserta memenuhi, --hanya-lengkap)")]
     t = kosong["sholat_wajib_dikerjakan"]
     b += ["", "Kekosongan field (sholat wajib dikerjakan; notifikasi & catatan hari lampau tidak ditanya):",
           f"  cara_sholat kosong     : {_persen(kosong['cara_sholat_kosong'], t)}",
@@ -1059,6 +1098,8 @@ def main():
     ap.add_argument("--sertakan-debug", action="store_true",
                     help="KHUSUS pengecekan: profil build debug & akun dikecualikan ditulis ke lembar Cek_Debug "
                          "(+ Cek_Debug_Log, Cek_Debug_Periode_Cuti). Dataset utama tetap membuangnya.")
+    ap.add_argument("--hanya-lengkap", action="store_true",
+                    help="minggu peserta status_syarat belum_lengkap (domisili/login/umur belum diisi) tidak masuk_dataset")
     ap.add_argument("--tanpa-aturan-cuti", action="store_true",
                     help="jangan terapkan aturan fiqih kasus batas Mode Cuti (status apa adanya dari aplikasi)")
     args = ap.parse_args()
@@ -1088,7 +1129,7 @@ def main():
         log_lolos, periode, aktif=TERAPKAN_ATURAN_KASUS_BATAS and not args.tanpa_aturan_cuti)
     auth = status_auth_dari_uid({u for u in lolos if not users[u].get("status_login")}, token)
     biodata = {u: baris_biodata(u, users[u], auth.get(u)) for u in lolos}
-    mingguan = fitur_mingguan(log_aturan, biodata, mulai)
+    mingguan = fitur_mingguan(log_aturan, biodata, mulai, sertakan_belum_lengkap=not args.hanya_lengkap)
     bulanan = ringkasan_bulanan(mingguan, biodata)
     periode_baris = baris_periode_cuti(periode, log_lolos)
     log_baris = [baris_log_ibadah(l) for l in log_aturan]
@@ -1120,7 +1161,8 @@ def main():
     tulis_ringkasan(os.path.join(keluar, "ringkasan.txt"), waktu, len(logs), log_lolos, lolos, ditolak,
                     log_ditolak, tanpa_uid, users, AKUN_DIKECUALIKAN, inferensi,
                     tambahan=[f"", f"Periode penelitian: {mulai} s.d. {akhir} ({minggu} minggu)"]
-                    + baris_ringkasan_paket4(biodata, mingguan, kekosongan(log_aturan), aturan, periode_baris))
+                    + baris_ringkasan_paket4(biodata, mingguan, kekosongan(log_aturan), aturan, periode_baris,
+                                             sertakan_belum_lengkap=not args.hanya_lengkap))
     print(f"{len(log_lolos)} log dari {len(lolos)} responden, {len(mingguan)} baris mingguan -> {keluar}")
     print(f"{len(ditolak)} responden ditolak; rincian di ringkasan.txt")
 

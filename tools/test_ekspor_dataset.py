@@ -68,6 +68,22 @@ class SaringTest(unittest.TestCase):
         self.assertEqual("google", e.status_auth_dari_providers(["password", "google.com"]))
         self.assertEqual("anonim", e.status_auth_dari_providers([]))
 
+    def test_status_syarat_belum_lengkap(self):
+        p = dict(SETUJU, negara="Indonesia", status_login="google", umur=22)
+        cek = lambda q, auth=None: e.baris_biodata("x", q, auth)["status_syarat"]
+        self.assertEqual("memenuhi", cek(p))
+        self.assertEqual("belum_lengkap", cek(dict(p, negara=None)))  # domisili kosong
+        self.assertEqual("belum_lengkap", cek(dict(p, status_login="anonim")))
+        self.assertEqual("belum_lengkap", cek(dict(p, negara=None, status_login="anonim", umur=None)))  # umur kosong tanpa rentang
+        lama = dict(SETUJU, rentang_umur="19-25")  # profil lama: negara & status_login kosong
+        self.assertEqual("belum_lengkap", cek(lama, {"status": "anonim", "ditemukan": True}))
+        self.assertEqual("belum_lengkap", cek(lama, None))  # jenis akun tidak diketahui
+        self.assertEqual("tidak_memenuhi", cek(dict(p, umur=16)))
+        self.assertEqual("tidak_memenuhi", cek(dict(p, umur=None, rentang_umur="15-18")))  # bisa di bawah 18
+        self.assertEqual("tidak_memenuhi", cek(dict(p, negara="Malaysia")))
+        self.assertEqual("tidak_memenuhi", cek(lama, {"status": None, "ditemukan": False}))  # akun dihapus
+        self.assertEqual("tidak", e.baris_biodata("x", dict(p, negara=None))["memenuhi_syarat"])  # syarat ketat tetap
+
     def test_rentang_umur_lama_hanya_untuk_kriteria(self):
         p = dict(SETUJU, negara="Indonesia", status_login="google")
         self.assertEqual([], e.alasan_tidak_memenuhi(dict(p, rentang_umur="19-25")))
@@ -489,6 +505,11 @@ class FiturMingguanKoreksiTest(unittest.TestCase):
         logs.append(wajib("a", "2026-11-26", "subuh"))
         self.assertEqual("ya", self.mingguan(logs)["masuk_dataset"])
         self.assertEqual("tidak", self.mingguan(logs, {"a": {"memenuhi_syarat": "tidak"}})["masuk_dataset"])
+        belum = {"a": {"memenuhi_syarat": "tidak", "status_syarat": "belum_lengkap"}}
+        self.assertEqual("ya", self.mingguan(logs, belum)["masuk_dataset"])
+        self.assertEqual("tidak", e.fitur_mingguan(logs, belum, self.MULAI, sertakan_belum_lengkap=False)[0]["masuk_dataset"])
+        tolak = {"a": {"memenuhi_syarat": "tidak", "status_syarat": "tidak_memenuhi"}}
+        self.assertEqual("tidak", self.mingguan(logs, tolak)["masuk_dataset"])
         b = self.mingguan(logs)
         self.assertEqual(("2026-11-23", "2026-11-29"), (b["tanggal_awal"], b["tanggal_akhir"]))
 
