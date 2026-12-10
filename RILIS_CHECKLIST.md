@@ -3,6 +3,39 @@
 Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalankan pemilik proyek sendiri
 (push, deploy, unggah ke Play). Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut.
 
+## Rilis 1.3.2 (versionCode 8) — status 10 Des 2026
+
+**Branch sumber: `rilis/1.3.2`** (dari `rilis/1.3.1`). Harus live sebelum pembekuan **Senin 14 Des**.
+
+### Isi 1.3.2
+
+- Akun anonim (tanpa login) yang sudah menyetujui penelitian ikut penelitian: profil dan catatannya langsung
+  terkirim (`ResearchLogRepository.ANONIM_BOLEH_IKUT`). Catatan anonim yang tertahan di HP sejak 1.3.0-1.3.1
+  ikut terkirim setelah aplikasi diperbarui. Banner/dialog "Catatanmu belum terkirim, tautkan akun" tidak muncul
+  lagi untuk akun anonim; pop-up data penelitian tetap menawarkan tautkan akun agar catatan tidak hilang.
+- Teks persetujuan dan kebijakan privasi (aset aplikasi + `docs/privacy-policy.html`): syarat cukup usia 18+,
+  boleh tanpa login.
+- Rentang umur 15-18 tetap tidak mengunggah (umurBolehIkutPenelitian tidak berubah).
+
+### Sudah dikerjakan (10 Des)
+
+- [x] Tes unit aplikasi lulus (369); tes `functions/` dan `tools/test_ekspor_dataset.py` lulus.
+- [x] Uji pembaruan di emulator (build rilis): 1.3.1 sebagai tamu anonim, setuju penelitian, centang Subuh
+      -> tidak ada profil/log di server. Pasang 1.3.2 di atasnya -> profil (status_login anonim, jenis_build rilis)
+      dan log Subuh terkirim; centang Dzuhur di 1.3.2 langsung terkirim; banner "belum terkirim" hilang.
+      Akun uji `dyZ4Py4F1l...` ditambahkan ke AKUN_DIKECUALIKAN (Python + functions/ajakan.js).
+- [x] AAB rilis: `app/build/outputs/bundle/release/app-release.aab` (versionCode 8).
+
+### Yang tersisa (PM)
+
+- [ ] **(PM)** `git push origin rilis/1.3.2` (lewat `! git push -u origin rilis/1.3.2`).
+- [ ] **(PM)** Play Console › Production › Buat rilis › unggah `app-release.aab` (versionCode 8), 100%.
+- [ ] **(PM)** Data safety: tidak ada jenis data baru (ID pengguna acak sudah dideklarasikan); cek saja.
+- [ ] **(PM)** Deploy fungsi (daftar akun dikecualikan bertambah satu):
+      `firebase deploy --only functions --project aha-jurnal-ibadah-muslim`.
+- [ ] **(PM)** Kebijakan privasi di hosting `docs/` ikut ter-publish setelah push (bila GitHub Pages).
+- [ ] Setelah live: cek peserta anonim mulai mengunggah (profil status_login anonim, jenis_build rilis).
+
 ## Rilis 1.3.1 (versionCode 7) — status 7 Des 2026
 
 **Branch sumber: `rilis/1.3.1`** (berbasis tag `v1.3.0`; `main` sengaja tidak diubah, lihat keputusan rilis 1.3.0).

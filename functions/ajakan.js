@@ -56,6 +56,7 @@ const AKUN_DIKECUALIKAN = new Set([
   "sq9yXFgiQmcFMLdqrH7b60oxn7c2",
   "qMuvOooV8bglXBBa45xJt0HOS4u2",
   "VLbWQYwA0vfV2VSjfsb5zY5Th0n2",
+  "dyZ4Py4F1lQIAEu1PMo0snKWlIH2",
 ]);
 
 /** "YYYY-MM-DD" WIB untuk [ms] dikurangi [mundur] hari. */
