@@ -76,8 +76,8 @@ fun ResearchConsentContent(
                 Bagian(
                     "Siapa yang bisa ikut",
                     "• Berusia 18 tahun ke atas.\n" +
-                        "• Masuk dengan akun Google atau email. Tanpa akun, catatanmu tetap tersimpan di HP dan " +
-                        "baru dikirim setelah akunmu ditautkan."
+                        "• Boleh tanpa login. Tautkan akun Google atau email bila ingin catatanmu tidak hilang " +
+                        "saat aplikasi dihapus atau ganti HP."
                 )
                 Bagian(
                     "Apa yang dicatat",
@@ -167,7 +167,7 @@ fun ResearchConsentContent(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Poin(Icons.Rounded.Insights, "Untuk:", " penelitian skripsi Alhabib Husein Alaydrus (pengembang Aha) agar pengingat lebih pas dengan kebiasaanmu")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Poin(Icons.Rounded.Person, "Syarat:", " usia 18 tahun ke atas dan masuk dengan akun Google atau email")
+                    Poin(Icons.Rounded.Person, "Syarat:", " usia 18 tahun ke atas")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Poin(Icons.Rounded.Shield, "Tidak dijual", " dan tidak dipakai untuk iklan")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

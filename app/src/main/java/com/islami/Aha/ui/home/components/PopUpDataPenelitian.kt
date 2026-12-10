@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 const val JUDUL_POPUP_DATA = "Lengkapi data penelitian"
-const val TEKS_TAUTKAN_POPUP = "Tautkan akun Google agar datamu bisa dipakai penelitian."
+const val TEKS_TAUTKAN_POPUP = "Tautkan akun Google agar catatanmu tidak hilang saat aplikasi dihapus atau ganti HP."
 
 /** R6.1: hanya data yang benar-benar kosong, mis. ["kab/kota"] -> "kab/kota"; tiga -> "umur, kesibukan, dan kab/kota". */
 fun teksDataKosong(kosong: List<String>): String = when (kosong.size) {

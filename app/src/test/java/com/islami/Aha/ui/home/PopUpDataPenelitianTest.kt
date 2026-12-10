@@ -32,12 +32,13 @@ class PopUpDataPenelitianTest {
     }
 
     @Test
-    fun `akun anonim hanya boleh ikut penelitian di build debug`() {
+    fun `sejak 1_3_2 akun anonim boleh ikut penelitian, tanpa akun Firebase tidak`() {
+        assertTrue(ResearchLogRepository.ANONIM_BOLEH_IKUT) // rilis dan debug
         assertTrue(ResearchLogRepository.akunBoleh(Profil.LOGIN_GOOGLE, anonimBoleh = false))
         assertTrue(ResearchLogRepository.akunBoleh(Profil.LOGIN_EMAIL, anonimBoleh = false))
-        assertFalse(ResearchLogRepository.akunBoleh(Profil.LOGIN_ANONIM, anonimBoleh = false)) // rilis
-        assertTrue(ResearchLogRepository.akunBoleh(Profil.LOGIN_ANONIM, anonimBoleh = true))   // debug
-        assertFalse(ResearchLogRepository.akunBoleh(null, anonimBoleh = true))
+        assertTrue(ResearchLogRepository.akunBoleh(Profil.LOGIN_ANONIM, ResearchLogRepository.ANONIM_BOLEH_IKUT))
+        assertFalse(ResearchLogRepository.akunBoleh(Profil.LOGIN_ANONIM, anonimBoleh = false))
+        assertFalse(ResearchLogRepository.akunBoleh(null, ResearchLogRepository.ANONIM_BOLEH_IKUT))
     }
     @Test
     fun `teks pop-up hanya menyebut data yang kosong`() {

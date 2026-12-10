@@ -127,8 +127,12 @@ class ResearchLogRepository @Inject constructor(
             ResearchMapping.fromDefaultHabit(name, category)?.let { SlotRef(it, null) }
 
         /** Habit sunnah (tabel `user_habits`); id habit jadi id lokal bila dibutuhkan. */
-        /** Q1.5: lihat [akunBolehIkutPenelitian]. Rilis selalu false. */
-        val ANONIM_BOLEH_DI_DEBUG: Boolean = com.islami.Aha.BuildConfig.DEBUG
+        /**
+         * 1.3.2: akun anonim (tanpa login) yang sudah menyetujui boleh ikut penelitian dan catatannya langsung
+         * terkirim, di rilis maupun debug. Sebelumnya (1.3.0-1.3.1) hanya Google/email dan catatan anonim
+         * menunggu di HP sampai akun ditautkan; antrean itu ikut terkirim setelah pembaruan ini.
+         */
+        const val ANONIM_BOLEH_IKUT: Boolean = true
 
         fun akunBoleh(statusLogin: String?, anonimBoleh: Boolean): Boolean =
             statusLogin == ResearchSchema.Profil.LOGIN_GOOGLE || statusLogin == ResearchSchema.Profil.LOGIN_EMAIL ||
@@ -1050,8 +1054,7 @@ class ResearchLogRepository @Inject constructor(
     suspend fun syncPending(): CloudSyncStatus {
         val uid = currentUid() ?: return CloudSyncStatus.success()
         // Tanpa persetujuan penelitian tidak ada yang diunggah (hapusan tetap boleh dikirim).
-        // Paket 3: hanya akun Google/email (anonim menautkan akun dulu; catatannya menunggu di HP)
-        // dan hanya umur >= 18.
+        // Akun Firebase (Google/email/anonim, lihat ANONIM_BOLEH_IKUT) dan hanya umur >= 18.
         val bolehUnggah = researchConsent() == true && akunBolehIkutPenelitian() && umurBolehIkutPenelitian()
         val col = firestore?.collection(ResearchSchema.COLLECTION_LOGS) ?: return CloudSyncStatus.success()
         var changed = 0
@@ -1206,11 +1209,11 @@ class ResearchLogRepository @Inject constructor(
     }
 
     /**
-     * Paket 3: ikut penelitian hanya untuk akun Google/email (bukan anonim, bukan tamu tanpa akun).
-     * Build DEBUG: akun anonim juga boleh, supaya alur dan unggahan bisa diuji tanpa akun pribadi; profilnya
-     * bertanda jenis_build = debug dan selalu dibuang skrip ekspor ([ANONIM_BOLEH_DI_DEBUG]).
+     * Ikut penelitian: akun Google/email, dan sejak 1.3.2 juga akun anonim ([ANONIM_BOLEH_IKUT]). Tanpa akun
+     * Firebase sama sekali (statusLogin null) tidak bisa mengunggah. Profil build debug tetap bertanda
+     * jenis_build = debug dan dibuang skrip ekspor.
      */
-    fun akunBolehIkutPenelitian(): Boolean = akunBoleh(statusLogin(), ANONIM_BOLEH_DI_DEBUG)
+    fun akunBolehIkutPenelitian(): Boolean = akunBoleh(statusLogin(), ANONIM_BOLEH_IKUT)
 
     /** Paket 3: umur >= 18 (pengguna lama tanpa umur: dari rentangnya). */
     fun umurBolehIkutPenelitian(): Boolean =
