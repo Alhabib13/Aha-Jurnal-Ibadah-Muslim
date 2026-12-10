@@ -33,7 +33,7 @@ Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalan
 - [ ] **(PM)** Data safety: tidak ada jenis data baru (ID pengguna acak sudah dideklarasikan); cek saja.
 - [ ] **(PM)** Deploy fungsi (daftar akun dikecualikan bertambah satu):
       `firebase deploy --only functions --project aha-jurnal-ibadah-muslim`.
-- [ ] **(PM)** Kebijakan privasi di hosting `docs/` ikut ter-publish setelah push (bila GitHub Pages).
+- [ ] **(PM)** Kebijakan privasi (`docs/` = Firebase Hosting): `firebase deploy --only hosting --project aha-jurnal-ibadah-muslim`.
 - [ ] Setelah live: cek peserta anonim mulai mengunggah (profil status_login anonim, jenis_build rilis).
 
 ## Rilis 1.3.1 (versionCode 7) — status 7 Des 2026
