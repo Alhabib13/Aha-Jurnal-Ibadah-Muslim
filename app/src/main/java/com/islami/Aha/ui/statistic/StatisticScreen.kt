@@ -87,8 +87,18 @@ private val HARI = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
 fun StatisticScreen(
     viewModel: StatisticViewModel = hiltViewModel(),
     onNavigateToAddHabit: () -> Unit = {},
-    onNavigateToAddDzikir: () -> Unit = {}
+    onNavigateToAddDzikir: () -> Unit = {},
+    /** 1.3.2: dari kartu Beranda "Kemarin belum tercatat": langsung buka Catat susulan tanggal ini. */
+    bukaSusulan: String? = null,
+    onSusulanDibuka: () -> Unit = {}
 ) {
+    androidx.compose.runtime.LaunchedEffect(bukaSusulan) {
+        if (bukaSusulan != null) {
+            viewModel.pilihTanggal(bukaSusulan)
+            viewModel.onDayClicked(bukaSusulan)
+            onSusulanDibuka()
+        }
+    }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val selectedPastDate by viewModel.selectedPastDate.collectAsStateWithLifecycle()
     val pastDayHabits by viewModel.pastDayHabits.collectAsStateWithLifecycle()

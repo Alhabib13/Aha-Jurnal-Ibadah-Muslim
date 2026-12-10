@@ -29,15 +29,13 @@ fun rememberNotificationPermissionState(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    fun hasNotificationPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
+    fun izinRuntimeAda(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    // 1.3.2: juga notifikasi yang dimatikan di Setelan HP (semua versi Android), bukan hanya izin Android 13+.
+    fun hasNotificationPermission(): Boolean =
+        izinRuntimeAda() && androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     var isGranted by remember {
         mutableStateOf(hasNotificationPermission())
@@ -63,8 +61,17 @@ fun rememberNotificationPermissionState(
     return NotificationPermissionState(
         isGranted = isGranted,
         requestPermission = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!izinRuntimeAda()) {
                 launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                // Izin ada tetapi notifikasi dimatikan di Setelan: buka setelan notifikasi aplikasi ini.
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
             }
         }
     )

@@ -76,7 +76,8 @@ class HomeViewModel @Inject constructor(
     private val researchLogRepository: com.islami.Aha.data.research.ResearchLogRepository,
     private val tilawahState: com.islami.Aha.data.research.TilawahStateRepository,
     private val dzikirHabitRepository: com.islami.Aha.data.dzikir.DzikirHabitRepository,
-    private val defaultHabitCompletion: com.islami.Aha.data.repository.DefaultHabitCompletionRepository
+    private val defaultHabitCompletion: com.islami.Aha.data.repository.DefaultHabitCompletionRepository,
+    private val activityStats: com.islami.Aha.data.research.ActivityStatsRepository
 ) : ViewModel() {
     companion object {
         private const val KEY_PILIH_KOTA_DITAWARKAN = "pilih_kota_jadwal_ditawarkan"
@@ -257,7 +258,9 @@ class HomeViewModel @Inject constructor(
         observeResearchIbadah()
         observePermintaanNotifikasi()
         launchSafely("leburDzikirSetelahSholat") { dzikirHabitRepository.leburDzikirSetelahSholat() }
+        putaranBaruPopUpData()
         hitungLengkapiProfil()
+        hitungPengingatCatat()
         startPeriodicHomeUpdates()
         perbaruiDomisiliGps()
         loadDailyIslamicContent()
@@ -1536,6 +1539,35 @@ class HomeViewModel @Inject constructor(
             .putInt(KEY_POPUP_DATA_JUMLAH, sharedPreferences.getInt(KEY_POPUP_DATA_JUMLAH, 0) + 1)
             .putLong(KEY_POPUP_DATA_TERAKHIR, System.currentTimeMillis())
             .apply()
+    }
+
+    /** Ide 4 (1.3.2): sekali setelah pembaruan, yang sudah 3 kali menolak pop-up data mendapat satu kesempatan lagi. */
+    private fun putaranBaruPopUpData() {
+        if (sharedPreferences.getBoolean(PengingatCatat.KEY_POPUP_DATA_PUTARAN_132, false)) return
+        val jumlah = sharedPreferences.getInt(KEY_POPUP_DATA_JUMLAH, 0)
+        sharedPreferences.edit()
+            .putInt(KEY_POPUP_DATA_JUMLAH, PengingatCatat.jumlahPopUpPutaranBaru(jumlah, POPUP_DATA_MAKS))
+            .putBoolean(PengingatCatat.KEY_POPUP_DATA_PUTARAN_132, true)
+            .apply()
+    }
+
+    /** 1.3.2: kartu "Kemarin belum tercatat". Dipanggil saat Beranda dibuka/kembali. */
+    fun hitungPengingatCatat() {
+        launchSafely("hitungPengingatCatat") {
+            val tercatat = activityStats.getDistinctCompletionDatesDesc()
+            val hariIni = java.time.LocalDate.now()
+            val kemarin = PengingatCatat.kemarinPerluDiingatkan(
+                hariIni, tercatat, UserPreferencesManager.haidhDates.value,
+                sharedPreferences.getString(PengingatCatat.KEY_KEMARIN_DITUTUP, null)
+            )
+            _uiState.update { it.copy(kemarinBelumTercatat = kemarin) }
+        }
+    }
+
+    fun tutupKemarinBelumTercatat() {
+        val tanggal = _uiState.value.kemarinBelumTercatat ?: return
+        sharedPreferences.edit().putString(PengingatCatat.KEY_KEMARIN_DITUTUP, tanggal).apply()
+        _uiState.update { it.copy(kemarinBelumTercatat = null) }
     }
 
     /** Q2: pop-up ditutup ("Lengkapi", "Nanti", atau "Tautkan akun"). */

@@ -34,6 +34,8 @@ private const val TRANSIENT_SNACKBAR_KEY = "transient_snackbar"
 
 /** Kategori awal Add Habit (dipakai pintu masuk Dzikir di Beranda). */
 const val ADD_HABIT_KATEGORI_KEY = "add_habit_kategori"
+/** 1.3.2: tanggal Catat susulan yang dibuka dari kartu Beranda "Kemarin belum tercatat". */
+const val SUSULAN_TANGGAL_KEY = "susulan_tanggal"
 
 sealed class Screen(val route: String) {
     object Splash : Screen("splash")
@@ -199,7 +201,16 @@ fun AhaNavHost(
                 onNavigateToLogin = { navController.navigate(Screen.Login.route) },
                 onIkutPenelitian = { bukaLayar(navController, Screen.IkutPenelitian) },
                 onLengkapiProfil = { bukaLayar(navController, Screen.LengkapiProfil) },
-                onPilihKotaJadwal = { bukaLayar(navController, Screen.PilihKotaJadwal) }
+                onPilihKotaJadwal = { bukaLayar(navController, Screen.PilihKotaJadwal) },
+                onCatatSusulan = { tanggal ->
+                    // Sama dengan tab bawah "Statistik", lalu Statistik membuka Catat susulan tanggal itu.
+                    navController.navigate(Screen.Statistic.route) {
+                        popUpTo(navController.graph.startDestinationId) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                    navController.currentBackStackEntry?.savedStateHandle?.set(SUSULAN_TANGGAL_KEY, tanggal)
+                }
             )
         }
 
@@ -242,8 +253,12 @@ fun AhaNavHost(
             )
         }
 
-        composable(Screen.Statistic.route) {
+        composable(Screen.Statistic.route) { entry ->
+            val susulan by entry.savedStateHandle.getStateFlow<String?>(SUSULAN_TANGGAL_KEY, null)
+                .collectAsStateWithLifecycle()
             StatisticScreen(
+                bukaSusulan = susulan,
+                onSusulanDibuka = { entry.savedStateHandle.remove<String>(SUSULAN_TANGGAL_KEY) },
                 onNavigateToAddHabit = { navController.navigate(Screen.AddHabit.route) },
                 onNavigateToAddDzikir = {
                     navController.navigate(Screen.AddHabit.route)

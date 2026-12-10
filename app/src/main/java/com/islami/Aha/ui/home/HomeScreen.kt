@@ -123,7 +123,9 @@ fun HomeScreen(
     onIkutPenelitian: () -> Unit = {},
     onLengkapiProfil: () -> Unit = {},
     /** P2.1: "Pilih kota untuk jadwal sholat" (layar sendiri). */
-    onPilihKotaJadwal: () -> Unit = {}
+    onPilihKotaJadwal: () -> Unit = {},
+    /** 1.3.2: "Catat kemarin" membuka Catat susulan di Statistik untuk tanggal itu. */
+    onCatatSusulan: (String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -140,6 +142,8 @@ fun HomeScreen(
         mutableStateOf(dialogLokasiBaruDitanya(context))
     }
     var hasAutoRequestedLocationPermission by rememberSaveable { mutableStateOf(false) }
+    // 1.3.2: tawaran pasang widget di banner izin notifikasi (diperbarui saat Beranda kembali tampil).
+    var widgetBisaDitawarkan by remember { mutableStateOf(PengingatCatat.widgetBisaDitawarkan(context)) }
 
     var backPressedTime by remember { mutableLongStateOf(0L) }
     androidx.activity.compose.BackHandler {
@@ -220,6 +224,8 @@ fun HomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 syncLocationRequirementUi()
+                viewModel.hitungPengingatCatat()
+                widgetBisaDitawarkan = PengingatCatat.widgetBisaDitawarkan(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -287,7 +293,10 @@ fun HomeScreen(
             onTundaIkutPenelitian = viewModel::tundaKartuAjakan,
             onJadikanHabitPuasa = viewModel::jadikanHabitPuasa,
             onPilihKotaJadwal = onPilihKotaJadwal,
-            onLewatiPilihKota = viewModel::tutupTawaranPilihKota
+            onLewatiPilihKota = viewModel::tutupTawaranPilihKota,
+            onCatatSusulan = onCatatSusulan,
+            onTutupKemarin = viewModel::tutupKemarinBelumTercatat,
+            onPasangWidget = if (widgetBisaDitawarkan) ({ PengingatCatat.mintaPasangWidget(context) }) else null
         )
 
         if (uiState.popUpDataPenelitian) {
@@ -627,7 +636,10 @@ fun HomeScreenContent(
     onTundaIkutPenelitian: () -> Unit = {},
     onJadikanHabitPuasa: (com.islami.Aha.util.PuasaMendatang.Entri) -> Unit = {},
     onPilihKotaJadwal: () -> Unit = {},
-    onLewatiPilihKota: () -> Unit = {}
+    onLewatiPilihKota: () -> Unit = {},
+    onCatatSusulan: (String) -> Unit = {},
+    onTutupKemarin: () -> Unit = {},
+    onPasangWidget: (() -> Unit)? = null
 ) {
     if (uiState.isLoading) {
         return
@@ -693,17 +705,23 @@ fun HomeScreenContent(
                 tampilBannerLokasi = showLocationPermissionBanner,
                 izinLokasiAda = locationPermissionGranted,
                 tawarkanPilihKota = uiState.tawarkanPilihKota,
-                jadwalPerkiraan = uiState.jadwalPerkiraan
+                jadwalPerkiraan = uiState.jadwalPerkiraan,
+                kemarinBelumTercatat = uiState.kemarinBelumTercatat != null
             )
             if (banner != null) item(key = "banner_${banner.name}") {
                 when (banner) {
                     BannerBeranda.TAUTKAN_AKUN ->
                         com.islami.Aha.ui.home.components.TautkanAkunBanner(onTautkan = onTautkanAkun)
-                    BannerBeranda.IZIN_NOTIFIKASI -> PermissionBanner(
-                        icon = Icons.Filled.Notifications,
-                        text = stringResource(R.string.notification_permission_banner_text),
-                        buttonText = stringResource(R.string.notification_permission_action),
-                        onClick = onRequestNotificationPermission
+                    BannerBeranda.KEMARIN_BELUM_TERCATAT -> KemarinBelumTercatatBanner(
+                        onCatat = { uiState.kemarinBelumTercatat?.let(onCatatSusulan) },
+                        onTutup = onTutupKemarin
+                    )
+                    // 1.3.2: notifikasi mati -> tawarkan juga widget (tetap tampil tanpa izin notifikasi).
+                    BannerBeranda.IZIN_NOTIFIKASI -> IzinNotifikasiBanner(
+                        teks = stringResource(R.string.notification_permission_banner_text),
+                        tombolIzin = stringResource(R.string.notification_permission_action),
+                        onIzinkan = onRequestNotificationPermission,
+                        onPasangWidget = onPasangWidget
                     )
                     BannerBeranda.IKUT_PENELITIAN -> com.islami.Aha.ui.home.components.AjakanPenelitianBanner(
                         jenis = AjakanPenelitian.IKUT, onAksi = onIkutPenelitian, onNanti = onTundaIkutPenelitian,

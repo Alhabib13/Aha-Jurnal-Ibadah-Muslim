@@ -3,7 +3,7 @@
 Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalankan pemilik proyek sendiri
 (push, deploy, unggah ke Play). Centang setelah selesai. Bila satu langkah gagal, berhenti dan jangan lanjut.
 
-## Rilis 1.3.2 (versionCode 8) — status 10 Des 2026
+## Rilis 1.3.2 (versionCode 9) — status 10 Des 2026
 
 **Branch sumber: `rilis/1.3.2`** (dari `rilis/1.3.1`). Harus live sebelum pembekuan **Senin 14 Des**.
 
@@ -16,6 +16,14 @@ Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalan
 - Teks persetujuan dan kebijakan privasi (aset aplikasi + `docs/privacy-policy.html`): syarat cukup usia 18+,
   boleh tanpa login.
 - Rentang umur 15-18 tetap tidak mengunggah (umurBolehIkutPenelitian tidak berubah).
+- (vc 9) Beranda, tanpa notifikasi (`ui/home/PengingatCatat.kt`), tetap satu banner (BannerBeranda):
+  - Kartu "Kemarin belum tercatat" (pernah mencatat sebelumnya, kemarin kosong, bukan Mode Cuti, bisa ditutup);
+    "Catat kemarin" membuka Catat susulan di Statistik untuk tanggal kemarin.
+  - Notifikasi mati: banner kini juga mendeteksi notifikasi yang dimatikan di Setelan HP (semua versi Android);
+    tombol "Aktifkan Notifikasi" membuka setelan notifikasi aplikasi bila izinnya sudah ada; tombol
+    "Pasang widget" (requestPinAppWidget) selama widget belum terpasang.
+  - Pop-up "Lengkapi data penelitian": yang sudah 3 kali menolak mendapat satu kesempatan lagi (sekali).
+  - Ringkasan mingguan tidak ditambah: kartu "Minggu ini" sudah ada sejak 1.3.0.
 
 ### Sudah dikerjakan (10 Des)
 
@@ -24,12 +32,17 @@ Urutan aman dari branch rilis sampai produksi. Langkah bertanda **(PM)** dijalan
       -> tidak ada profil/log di server. Pasang 1.3.2 di atasnya -> profil (status_login anonim, jenis_build rilis)
       dan log Subuh terkirim; centang Dzuhur di 1.3.2 langsung terkirim; banner "belum terkirim" hilang.
       Akun uji `dyZ4Py4F1l...` ditambahkan ke AKUN_DIKECUALIKAN (Python + functions/ajakan.js).
-- [x] AAB rilis: `app/build/outputs/bundle/release/app-release.aab` (versionCode 8).
+- [x] (vc 9) Tes unit 372 lulus. Uji tampilan di emulator (build debug, tanpa ikut penelitian): susulan 8 Des ->
+      kartu "Kemarin belum tercatat" muncul -> "Catat kemarin" membuka Catat susulan 9 Des -> setelah dicatat
+      kartu hilang; notifikasi dimatikan di Setelan -> banner "Notifikasi Aha mati" + "Pasang widget" -> dialog
+      pasang widget -> widget terpasang, tombol hilang; "Aktifkan Notifikasi" membuka setelan; notifikasi
+      dinyalakan -> banner hilang.
+- [x] AAB rilis: `app/build/outputs/bundle/release/app-release.aab` (versionCode 9; AAB vc 8 tidak dipakai).
 
 ### Yang tersisa (PM)
 
 - [ ] **(PM)** `git push origin rilis/1.3.2` (lewat `! git push -u origin rilis/1.3.2`).
-- [ ] **(PM)** Play Console › Production › Buat rilis › unggah `app-release.aab` (versionCode 8), 100%.
+- [ ] **(PM)** Play Console › Production › Buat rilis › unggah `app-release.aab` (versionCode 9), 100%.
 - [ ] **(PM)** Data safety: tidak ada jenis data baru (ID pengguna acak sudah dideklarasikan); cek saja.
 - [ ] **(PM)** Deploy fungsi (daftar akun dikecualikan bertambah satu):
       `firebase deploy --only functions --project aha-jurnal-ibadah-muslim`.

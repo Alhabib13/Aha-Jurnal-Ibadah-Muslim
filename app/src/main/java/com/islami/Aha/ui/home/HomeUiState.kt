@@ -209,6 +209,8 @@ data class HomeUiState(
     val popUpKosong: List<String> = emptyList(),
     /** R2: anonim yang sudah setuju penelitian (rilis: catatannya belum terkirim). */
     val anonimBelumTerkirim: Boolean = false,
+    /** 1.3.2: tanggal kemarin bila belum ada catatan (lihat PengingatCatat), null = tidak diingatkan. */
+    val kemarinBelumTercatat: String? = null,
     /** Q4: habit bawaan yang tanggal pencatatannya malam sebelumnya (Tarawih 00.00-Subuh): id -> tanggal. */
     val tanggalDefault: Map<Int, String> = emptyMap(),
     /** Q4: id habit di [tanggalDefault] yang sudah dicatat untuk malam itu. */
